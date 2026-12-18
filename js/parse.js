@@ -112,9 +112,11 @@ function buildSquad(headers, rows) {
     map[i] = t;
     if (t) (t[0] === 'a' ? info.attrs.add(t[1]) : t[0] === 'm' ? info.meta.add(t[1]) : info.extra.push(t[1]));
   });
-  if (!info.meta.has('name')) return {error: 'No Player or Name column was found. Check that the first row of the file holds the column headings.'};
+  // Without a Name column, label players by row, position and age so the file is still usable
+  info.noName = !info.meta.has('name');
+  if (info.noName && !info.meta.has('posStr') && !info.attrs.size) return {error: 'No Player or Name column was found. Check that the first row of the file holds the column headings.'};
   const players = [], byName = new Map();
-  rows.forEach(r => {
+  rows.forEach((r, ri) => {
     const p = {id: players.length, a: {}, x: {}};
     map.forEach((t, i) => {
       if (!t) return;
@@ -123,6 +125,10 @@ function buildSquad(headers, rows) {
       else if (t[0] === 'm') p[t[1]] = v;
       else if (v) p.x[t[1]] = v;
     });
+    if (info.noName) {
+      if (!r.some(c => (c ?? '').trim())) return;
+      p.name = ['#' + (ri + 1), (p.posStr || '').split(',')[0].trim(), p.age].filter(Boolean).join(' ');
+    }
     if (!p.name) return;
     let n = p.name, k = 2;
     while (byName.has(n)) n = `${p.name} (${k++})`;

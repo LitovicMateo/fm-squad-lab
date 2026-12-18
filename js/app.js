@@ -72,7 +72,7 @@ const allRoles = (p, phase) => ROLES.filter(r => ofPhase(r, phase) && isGKRole(r
 const fc = v => v == null ? 'a0' : v >= 75 ? 'a4' : v >= 65 ? 'a3' : v >= 55 ? 'a2' : 'a1';
 const ac = v => v == null ? 'a0' : v >= 16 ? 'a4' : v >= 11 ? 'a3' : v >= 6 ? 'a2' : 'a1';
 const barW = v => Math.max(3, Math.min(100, (v - 30) / 60 * 100));
-const short = n => { const w = n.split(' '); return w.length > 1 ? w.slice(1).join(' ') : n; };
+const short = n => { if (n.startsWith('#')) return n; const w = n.split(' '); return w.length > 1 ? w.slice(1).join(' ') : n; };
 const stars = v => v == null ? '–' : v > 5 ? String(v) : `${v} ★`;
 const available = () => DATA.players.filter(p => !ui.out.includes(p.name));
 const squadOf = s => { if (!SQ.has(s.id)) SQ.set(s.id, buildSquad(s.headers, s.rows)); return SQ.get(s.id); };
@@ -227,7 +227,7 @@ function renderPlayer() {
   const rl = rolesFor(p), top = rl[0], nat = new Set(rl.map(o => o.r.id));
   const ideas = p.pos.size && top && !KNOWLEDGE_VERSIONS.includes(VER) ? allRoles(p).filter(o => !nat.has(o.r.id) && o.v >= top.v - 3).slice(0, 3) : [];
   const keys = new Set(top?.r.key || []);
-  const meta = [p.posStr, p.age && `${p.age} years old`, p.nation, p.club, p.foot && `${p.foot} foot`, p.personality, p.height].filter(Boolean);
+  const meta = [p.posStr, p.age && `${p.age} years old`, p.nation, p.club, p.foot && (/foot/i.test(p.foot) ? p.foot : `${p.foot} foot`), p.personality, p.height].filter(Boolean);
   const facts = [['Ability', p.ab != null && stars(p.ab)], ['Potential', p.pt != null && stars(p.pt)], ['Value', p.value], ['Wage', p.wage], ['Contract to', p.expires]].filter(f => f[1]);
   const row = (o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span><b>${o.r.ab}</b> ${esc(o.r.name)}</span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`;
   const oop = PHASED ? rolesFor(p, 'oop') : [];
@@ -522,6 +522,7 @@ function ingest(txt, name, enc) {
   const miss = (sq.players.some(p => !p.gk) ? OUT : GKG).filter(a => !sq.info.attrs.has(a));
   const garbled = t.rows.slice(0, 50).some(r => r.some(c => c.includes('Ã') || c.includes('Â') || c.includes(BAD_CHAR)));
   msg(true, `Read <b>${sq.players.length} players</b> and <b>${sq.info.attrs.size}</b> attributes (${esc(t.kind)}, ${esc(enc)}).` +
+    (sq.info.noName ? '<br><b>This file has no Name column</b>, so players are labelled by row, position and age (for example #12 ST (C) 24). Add the Name column to your view in FM and export again to see names, and to compare exports on the Development tab.' : '') +
     (miss.length ? `<br>Missing attributes: ${miss.map(lab).join(', ')}. Role scores use the attributes that are there; add the rest to your FM view for full accuracy.` : '') +
     (sq.info.extra.length ? `<br>Other columns kept on player pages: ${esc(sq.info.extra.join(', '))}.` : '') +
     (garbled ? '<br>Some names look garbled. If so, open the file in a text editor, save it as UTF-8 and import it again.' : '') +

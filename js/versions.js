@@ -52,7 +52,7 @@ const DEFAULT_VERSION = 'fm26';
 
 /* Columns to add to the custom view, in the order they appear in FM's column picker */
 const VIEW_COLUMNS = [
-  ['General', ['Position', 'Age', 'Nationality', 'Personality', 'Preferred Foot']],
+  ['General', ['Name', 'Position', 'Age', 'Nationality', 'Personality', 'Preferred Foot']],
   ['Contract and value', ['Transfer Value', 'Wage', 'Contract Expires']],
   ['Scouting', ['Ability', 'Potential']],
   ['Technical attributes', TECH.map(a => FULL[a])],
