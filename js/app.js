@@ -522,7 +522,7 @@ function ingest(txt, name, enc) {
   const miss = (sq.players.some(p => !p.gk) ? OUT : GKG).filter(a => !sq.info.attrs.has(a));
   const garbled = t.rows.slice(0, 50).some(r => r.some(c => c.includes('Ã') || c.includes('Â') || c.includes(BAD_CHAR)));
   msg(true, `Read <b>${sq.players.length} players</b> and <b>${sq.info.attrs.size}</b> attributes (${esc(t.kind)}, ${esc(enc)}).` +
-    (sq.info.noName ? '<br><b>This file has no Name column</b>, so players are labelled by row, position and age (for example #12 ST (C) 24). Add the Name column to your view in FM and export again to see names, and to compare exports on the Development tab.' : '') +
+    (sq.info.noName ? '<br><b>This file has no Player (name) column</b>, so players are labelled by row, position and age (for example #12 ST (C) 24). Add the Player column to your view in FM and export again to see names, and to compare exports on the Development tab.' : '') +
     (miss.length ? `<br>Missing attributes: ${miss.map(lab).join(', ')}. Role scores use the attributes that are there; add the rest to your FM view for full accuracy.` : '') +
     (sq.info.extra.length ? `<br>Other columns kept on player pages: ${esc(sq.info.extra.join(', '))}.` : '') +
     (garbled ? '<br>Some names look garbled. If so, open the file in a text editor, save it as UTF-8 and import it again.' : '') +

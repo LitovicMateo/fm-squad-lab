@@ -114,7 +114,7 @@ function buildSquad(headers, rows) {
   });
   // Without a Name column, label players by row, position and age so the file is still usable
   info.noName = !info.meta.has('name');
-  if (info.noName && !info.meta.has('posStr') && !info.attrs.size) return {error: 'No Player or Name column was found. Check that the first row of the file holds the column headings.'};
+  if (info.noName && !info.meta.has('posStr') && !info.attrs.size) return {error: 'No Player column was found. Check that the first row of the file holds the column headings, and that your FM view includes the Player column.'};
   const players = [], byName = new Map();
   rows.forEach((r, ri) => {
     const p = {id: players.length, a: {}, x: {}};
