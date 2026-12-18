@@ -166,3 +166,6 @@ details ul{padding-left:20px;font-size:15px}
 dl.instr{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}
 dl.instr div{display:contents}dl.instr dt{color:var(--mut)}dl.instr dd{margin:0;font-weight:600}
 .wl{border-bottom:1px solid var(--line);padding:6px 0}.wl p{margin:4px 0}
+.slot.new .dot{box-shadow:0 0 0 4px var(--c3),0 3px 0 #0003}
+.v-N{background:var(--line)}
+.gain-up{color:var(--c2);font-weight:700}.gain-dn{color:var(--acc);font-weight:700}

@@ -1,13 +1,13 @@
 /* App state, scoring, views and events. Loaded last. */
 {
 /* ---------- state ---------- */
-const ui = Object.assign({formation: '4-2-3-1', slotRoles: {}, fam: true, kw: 3, pw: 1, out: [], edits: {}, impVer: DEFAULT_VERSION, tags: []}, store.get('ui', {}));
+const ui = Object.assign({formation: '4-2-3-1', slotRoles: {}, fam: true, kw: 3, pw: 1, out: [], edits: {}, impVer: DEFAULT_VERSION, impKind: 'squad', tags: [], short: {}, scout: null}, store.get('ui', {}));
 const saveUI = () => store.set('ui', ui);
-const S = {tab: 'xi', sel: null, q: '', grp: 'ALL', sort: {k: 'fit', d: -1}, cmp: [], base: null, mgrp: 'MC', mnat: true, msort: null, redit: 'BPD', slot: null, all: false, arm: null,
+const S = {tab: 'xi', sel: null, q: '', grp: 'ALL', sort: {k: 'fit', d: -1}, cmp: [], base: null, mgrp: 'MC', mnat: true, msort: null, redit: 'BPD', slot: null, all: false, arm: null, scq: '', scgrp: 'ALL', scup: false, scs: {k: 'gain', d: -1}, scall: false,
   snaps: [...sampleSnaps(), ...store.get('snaps', [])], cur: store.get('cur', 'sample-mid')};
 const saveSnaps = () => store.set('snaps', S.snaps.filter(s => !s.sample));
-let DATA = null, VER = DEFAULT_VERSION, ROLES = [], RB = {}, PHASED = false;
-const FC = new Map(), BC = new Map(), SQ = new Map();
+let DATA = null, SCOUT = null, VER = DEFAULT_VERSION, ROLES = [], RB = {}, PHASED = false;
+const FC = new Map(), BC = new Map(), SQ = new Map(), SCQ = new Map();
 const clearCache = () => { FC.clear(); BC.clear(); };
 const isGKRole = r => r.pos.includes('GK');
 const roleSetKey = () => VERSIONS[VER].roleSet;
@@ -43,6 +43,8 @@ const slotRoles = () => FORM[ui.formation].map((s, i) => {
 });
 const roleLabel = rs => rs.map(r => r.ab).join(' / ');
 const roleNames = rs => rs.map(r => r.name.toLowerCase()).join(' / ');
+/* A player's score in a slot: average role fit, times position familiarity */
+const slotScore = (p, code, rs) => slotFit(p, rs) * (ui.fam ? fam(p, code) : (code === 'GK') === p.gk ? 1 : .3);
 const slotFit = (p, rs) => { const v = rs.map(r => fit(p, r) ?? 0); return v.reduce((a, b) => a + b, 0) / v.length; };
 
 /* ---------- scoring ---------- */
@@ -84,17 +86,18 @@ function setData(id) {
   S.cur = s.id; store.set('cur', s.id);
   DATA = d;
   loadRoles(s.ver || DEFAULT_VERSION);
-  if (!DATA.byName.has(S.sel)) S.sel = null;
-  S.cmp = S.cmp.filter(n => DATA.byName.has(n));
+  pickScout();
+  if (!findP(S.sel)) S.sel = null;
+  S.cmp = S.cmp.filter(n => findP(n));
   render();
 }
 
 /* ---------- best XI ---------- */
 /* Picks the best XI for slots f ([position, x, y, …]); roles[i] is the slot's roles (one per phase).
+   ps is the pool of players (default: the available squad).
    score(p, i) can replace the default "average role fit × position familiarity" for slot i. */
-function computeXI(f = FORM[ui.formation], roles = slotRoles(), score = null) {
-  const ps = available();
-  const base = (p, i) => slotFit(p, roles[i]) * (ui.fam ? fam(p, f[i][0]) : (f[i][0] === 'GK') === p.gk ? 1 : .3);
+function computeXI(f = FORM[ui.formation], roles = slotRoles(), score = null, ps = available()) {
+  const base = (p, i) => slotScore(p, f[i][0], roles[i]);
   const SC = f.map((s, i) => ps.map(p => (score || base)(p, i)));
   const n = f.length, m = ps.length, asg = new Array(n).fill(-1), used = new Set(), pairs = [];
   for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) pairs.push([SC[i][j], i, j]);
@@ -125,7 +128,7 @@ const PITCH = '<svg viewBox="0 0 68 100" preserveAspectRatio="none" aria-hidden=
 
 /* Pitch with a player marker per slot; sel is the highlighted slot, weak a Set of slot indexes */
 function pitchHTML(xi, weak = new Set(), sel = -1, clickable = true) {
-  return PITCH + xi.slots.map(s => `<${clickable ? 'button' : 'div'} class="slot${weak.has(s.i) ? ' weak' : ''}${s.i === sel ? ' sel' : ''}" style="left:${s.x}%;top:${s.y}%"${clickable ? ` data-slot="${s.i}"` : ''} aria-label="${s.code} ${esc(s.role.map(r => r.name).join(' / '))}: ${esc(s.p?.name || 'empty')}">
+  return PITCH + xi.slots.map(s => `<${clickable ? 'button' : 'div'} class="slot${s.p?.scout ? ' new' : ''}${weak.has(s.i) ? ' weak' : ''}${s.i === sel ? ' sel' : ''}" style="left:${s.x}%;top:${s.y}%"${clickable ? ` data-slot="${s.i}"` : ''} aria-label="${s.code} ${esc(s.role.map(r => r.name).join(' / '))}: ${esc(s.p?.name || 'empty')}">
     <span class="dot ${fc(s.s)}">${s.p ? Math.round(s.s) : '–'}</span><span class="nm">${esc(s.p ? short(s.p.name) : 'Nobody')}</span><span class="rl${s.fam < 1 ? ' oop' : ''}">${roleLabel(s.role)}${s.fam < 1 ? ' · out of pos.' : ''}</span></${clickable ? 'button' : 'div'}>`).join('');
 }
 
@@ -219,11 +222,13 @@ function radar(ps, cols) {
 /* ---------- player ---------- */
 function renderPlayer() {
   const P = DATA.players;
-  if (!S.sel) S.sel = [...P].sort((a, b) => (rolesFor(b)[0]?.v ?? 0) - (rolesFor(a)[0]?.v ?? 0))[0]?.name;
-  $('#pl-sel').innerHTML = [...P].sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option value="${esc(p.name)}"${p.name === S.sel ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
-  const p = DATA.byName.get(S.sel);
+  if (!findP(S.sel)) S.sel = [...P].sort((a, b) => (rolesFor(b)[0]?.v ?? 0) - (rolesFor(a)[0]?.v ?? 0))[0]?.name;
+  $('#pl-sel').innerHTML = playerOptions(S.sel);
+  const p = findP(S.sel);
   if (!p) { $('#pl-body').innerHTML = ''; return; }
   $('#pl-av').checked = !ui.out.includes(p.name);
+  $('#pl-avl').hidden = !!p.scout;
+  const fits = p.scout ? slotFits(p, computeXI()).slice(0, 3) : [];
   const rl = rolesFor(p), top = rl[0], nat = new Set(rl.map(o => o.r.id));
   const ideas = p.pos.size && top && !KNOWLEDGE_VERSIONS.includes(VER) ? allRoles(p).filter(o => !nat.has(o.r.id) && o.v >= top.v - 3).slice(0, 3) : [];
   const keys = new Set(top?.r.key || []);
@@ -232,12 +237,13 @@ function renderPlayer() {
   const row = (o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span><b>${o.r.ab}</b> ${esc(o.r.name)}</span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`;
   const oop = PHASED ? rolesFor(p, 'oop') : [];
   const ex = Object.entries(p.x);
-  $('#pl-body').innerHTML = `<div class="ph"><div><h2>${esc(p.name)}</h2><p class="mut">${meta.map(esc).join(' · ')}</p></div>
+  $('#pl-body').innerHTML = `<div class="ph"><div><h2>${esc(p.name)}${p.scout ? ' <span class="verdict v-N">Scouted</span>' : ''}</h2><p class="mut">${meta.map(esc).join(' · ')}</p></div>
     <div class="facts">${facts.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div></div>
     <div class="grid2"><div class="card">${radar([p], ['var(--c1)'])}</div>
     <div class="card"><h3>${PHASED ? 'Best roles in possession' : 'Best roles'}</h3>${rl.slice(0, PHASED ? 5 : 8).map(row).join('')}
     ${oop.length ? `<h3 style="margin-top:18px">Best roles out of possession</h3>${oop.slice(0, 4).map(row).join('')}` : ''}
     ${ideas.length ? `<h3 style="margin-top:18px">Worth retraining for</h3><p class="note">Roles in positions they don't play yet, within 3 points of their best.</p>${ideas.map((o, i) => row(o, i + 1)).join('')}` : ''}</div></div>
+    ${fits.length ? `<div class="card" style="margin-top:16px"><h3>How they would fit your Best XI <span class="verdict v-${scoutVerdict(fits[0], p)[1]}">${scoutVerdict(fits[0], p)[0]}</span></h3>${fits.map((o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${slotTag(o.s)}<small class="mut" style="display:block;font-size:13px"><span class="${gainCls(o.gain)}">${signed(o.gain)}</span> against ${o.s.p ? `${esc(o.s.p.name)} (${Math.round(o.s.s)})` : 'nobody'}</small></span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`).join('')}<p class="note" style="margin-top:10px">Scouted player. Their three best slots in your Best XI in ${ui.formation}, against the player who starts there.</p></div>` : ''}
     ${adviceHTML(p, top?.r, oop[0]?.r)}
     <div class="attrs">${groupsFor(p.gk).map(([g, L]) => `<div class="card"><h3>${g}</h3>${L.map(a => `<div class="at${keys.has(a) ? ' key' : ''}"><span>${FULL[a]}</span><b class="${ac(p.a[a])}">${r1(p.a[a])}</b></div>`).join('')}</div>`).join('')}</div>
     ${top ? `<p class="note" style="margin-top:10px">Dot marks a key attribute for ${esc(top.r.name.toLowerCase())}.</p>` : ''}
@@ -429,13 +435,12 @@ const CC = ['var(--c1)', 'var(--c2)', 'var(--c3)'];
 function renderCompare() {
   const P = DATA.players;
   if (!S.cmp.filter(Boolean).length) { const mc = P.filter(p => p.pos.has('MC')); S.cmp = (mc.length >= 2 ? mc : P).slice(0, 2).map(p => p.name); }
-  const list = [...P].sort((a, b) => a.name.localeCompare(b.name));
-  [0, 1, 2].forEach(i => { $('#cmp' + i).innerHTML = `<option value="">${i < 2 ? 'Pick a player' : 'Optional third player'}</option>` + list.map(p => `<option value="${esc(p.name)}"${S.cmp[i] === p.name ? ' selected' : ''}>${esc(p.name)}</option>`).join(''); });
-  const sl = [0, 1, 2].map(i => DATA.byName.get(S.cmp[i])).map((p, i) => p && {p, c: CC[i]}).filter(Boolean);
+  [0, 1, 2].forEach(i => { $('#cmp' + i).innerHTML = playerOptions(S.cmp[i], `<option value="">${i < 2 ? 'Pick a player' : 'Optional third player'}</option>`); });
+  const sl = [0, 1, 2].map(i => findP(S.cmp[i])).map((p, i) => p && {p, c: CC[i]}).filter(Boolean);
   if (sl.length < 2) { $('#cmp-body').innerHTML = '<p class="note">Pick at least two players.</p>'; return; }
   const ps = sl.map(o => o.p), gk = ps.every(p => p.gk);
   const rids = [...new Set(ps.flatMap(p => rolesFor(p).slice(0, 3).map(o => o.r.id)))].map(id => RB[id]);
-  const head = `<thead><tr><th></th>${sl.map(o => `<th><span class="sw" style="background:${o.c}"></span> ${esc(short(o.p.name))}</th>`).join('')}</tr></thead>`;
+  const head = `<thead><tr><th></th>${sl.map(o => `<th><span class="sw" style="background:${o.c}"></span> ${esc(short(o.p.name))}${o.p.scout ? ' <small class="mut">scouted</small>' : ''}</th>`).join('')}</tr></thead>`;
   const rowOf = (label, vals, cls) => { const mx = Math.max(...vals.map(v => v ?? -1)); return `<tr><td>${label}</td>${vals.map(v => `<td><span class="fit ${cls(v)}${vals.filter(x => x === mx).length < vals.length && v === mx ? ' top' : ''}">${r1(v)}</span></td>`).join('')}</tr>`; };
   $('#cmp-body').innerHTML = `<div class="grid2"><div class="card">${radar(ps, sl.map(o => o.c))}</div>
     <div class="card"><h3>Role fit</h3><div class="scroll"><table>${head}<tbody>${rids.map(r => rowOf(`${r.ab} <span class="mut">${esc(r.name)}</span>`, ps.map(p => fit(p, r)), fc)).join('')}</tbody></table></div>
@@ -443,22 +448,204 @@ function renderCompare() {
     <div class="attrs">${groupsFor(gk).map(([g, L]) => `<div class="card"><h3>${g}</h3><div class="scroll"><table>${head}<tbody>${L.map(a => rowOf(FULL[a], ps.map(p => p.a[a]), ac)).join('')}</tbody></table></div></div>`).join('')}</div>`;
 }
 
+/* ---------- scouting lists and shared helpers ---------- */
+const isScout = s => s.kind === 'scout';
+const squadSnaps = () => S.snaps.filter(s => !isScout(s));
+const scoutSnaps = () => S.snaps.filter(isScout);
+/* Scouted players get their own ids (fit caches are keyed by id) and are addressed as "scout:Name" */
+const pk = p => p.scout ? 'scout:' + p.name : p.name;
+const findP = k => k == null || k === '' ? null : k.startsWith('scout:') ? SCOUT?.byName.get(k.slice(6)) || null : DATA.byName.get(k) || null;
+function scoutOf(s) {
+  if (!SCQ.has(s.id)) {
+    const d = buildSquad(s.headers, s.rows);
+    if (!d.error) d.players.forEach((p, i) => { p.id = 's' + s.id + ':' + i; p.scout = true; });
+    SCQ.set(s.id, d);
+  }
+  return SCQ.get(s.id);
+}
+/* The scouting list in use: the one picked, else the newest you imported, else the sample */
+function pickScout() {
+  const L = scoutSnaps();
+  const s = L.find(x => x.id === ui.scout) || [...L].reverse().find(x => !x.sample) || L[0];
+  ui.scout = s?.id ?? null;
+  const d = s && scoutOf(s);
+  SCOUT = d && !d.error ? d : null;
+  return s;
+}
+const shortlist = () => (ui.short[ui.scout] ||= []);
+const byName = (a, b) => a.name.localeCompare(b.name);
+/* Options for player pickers: the squad, then the scouting list (only shortlisted players if the list is long) */
+function playerOptions(sel, blank = '') {
+  const opt = p => `<option value="${esc(pk(p))}"${pk(p) === sel ? ' selected' : ''}>${esc(p.name)}</option>`;
+  const sq = [...DATA.players].sort(byName).map(opt).join('');
+  let sc = SCOUT ? SCOUT.players : [];
+  if (sc.length > 400) { const keep = new Set(shortlist()); sc = sc.filter(p => keep.has(p.name) || pk(p) === sel || S.cmp.includes(pk(p))); }
+  return blank + (sc.length ? `<optgroup label="Your squad">${sq}</optgroup><optgroup label="Scouting list">${[...sc].sort(byName).map(opt).join('')}</optgroup>` : sq);
+}
+
+/* Where a player would fit the Best XI: their score in each slot against the player who starts there */
+function slotFits(p, xi) {
+  return xi.slots.map(s => {
+    const v = slotScore(p, s.code, s.role), mine = s.p === p;
+    const other = mine ? s.back[0] : null, cur = mine ? (other?.s ?? 0) : (s.s ?? 0);
+    const bk = (s.back.find(o => o.p !== p)?.s) ?? 0;
+    return {s, v, gain: v - cur, depth: v - bk, mine};
+  }).sort((a, b) => b.gain - a.gain);
+}
+function scoutVerdict(o, p) {
+  if (p && DATA.byName.has(p.name)) return ['Already in your squad', 'N'];
+  if (!o) return ['No data', 'N'];
+  if (o.gain >= 2) return ['Upgrade', 'G'];
+  if (o.gain >= -3) return ['Rivals the starter', 'P'];
+  if (o.depth > 0) return ['Better than the backup', 'P'];
+  return ['No upgrade', 'U'];
+}
+const signed = v => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(Math.round(v))}`;
+const gainCls = v => v >= 2 ? 'gain-up' : v <= -3 ? 'gain-dn' : 'mut';
+const slotTag = s => `<b>${s.code}</b> <span class="mut">${roleLabel(s.role)}</span>`;
+
+function renderScout() {
+  const snap = pickScout(), L0 = scoutSnaps();
+  $('#sc-list').innerHTML = L0.map(s => `<option value="${esc(s.id)}"${s.id === snap?.id ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+  $('#sc-q').value = S.scq; $('#sc-grp').value = S.scgrp; $('#sc-up').checked = S.scup;
+  if (!SCOUT) {
+    $('#sc-h').textContent = 'Scouting';
+    $('#sc-note').innerHTML = `${snap ? esc(scoutOf(snap).error) + ' ' : ''}Import a scouting export on the <a href="#import">Import</a> tab and choose "A scouting list".`;
+    ['#sc-pitch', '#sc-short', '#sc-t', '#sc-more'].forEach(id => { $(id).innerHTML = ''; });
+    return;
+  }
+  const xi = computeXI();
+  const sl = shortlist().filter(n => SCOUT.byName.has(n) && !DATA.byName.has(n));
+  ui.short[ui.scout] = sl;
+  const rows = SCOUT.players.map(p => { const o = slotFits(p, xi)[0]; return {p, o, vd: scoutVerdict(o, p), own: DATA.byName.has(p.name)}; });
+  const ups = rows.filter(r => r.vd[1] === 'G').length;
+  $('#sc-h').textContent = `${SCOUT.players.length} scouted players: ${ups} would improve your Best XI in ${ui.formation}`;
+  $('#sc-note').innerHTML = (snap.sample ? '<b>This is a sample list of fictional players.</b> Import your own on the <a href="#import">Import</a> tab. ' : '') +
+    'Each player is scored in every slot of your Best XI, with the roles set on the Best XI tab, and compared with the player who starts there. Change the formation or roles on the Best XI tab and this updates.';
+
+  // shortlist: the Best XI with the ticked players added to the squad
+  const add = sl.map(n => SCOUT.byName.get(n));
+  const xi2 = add.length ? computeXI(undefined, undefined, null, [...available(), ...add]) : xi;
+  $('#sc-pitch').innerHTML = pitchHTML(xi2, new Set(), -1, false);
+  if (!add.length) {
+    $('#sc-short').innerHTML = `<h3>Your Best XI now</h3><p class="note">Average role fit <b>${Math.round(xi.avg)}</b>. Tick players in the table below to add them to a shortlist and see the XI with them in it.</p>`;
+  } else {
+    const ins = xi2.slots.filter(s => s.p?.scout), out = add.filter(p => !ins.some(s => s.p === p)), dv = xi2.avg - xi.avg;
+    const now = new Set(xi2.slots.map(s => s.p)), drop = xi.slots.map(s => s.p).filter(p => p && !now.has(p));
+    $('#sc-short').innerHTML = `<h3>Best XI with your shortlist</h3>
+      <p>Average role fit <b>${Math.round(xi.avg)}</b> → <b>${Math.round(xi2.avg)}</b> <span class="${gainCls(dv)}">${signed(dv)}</span></p>
+      ${ins.length ? `<ul class="adv">${ins.map(s => { const was = xi.slots[s.i]; return `<li>${slotTag(s)}: <button class="lnk" data-p="${esc(pk(s.p))}">${esc(s.p.name)}</button> <span class="fit ${fc(s.s)}">${Math.round(s.s)}</span> <span class="mut">in place of ${was.p ? `${esc(was.p.name)} (${Math.round(was.s)})` : 'nobody'}</span></li>`; }).join('')}</ul>` : '<p class="note">None of them would make the XI.</p>'}
+      ${drop.length ? `<p>Drop out of the XI: ${drop.map(p => `<button class="lnk" data-p="${esc(p.name)}">${esc(p.name)}</button>`).join(', ')}.</p>` : ''}
+      ${out.length ? `<p class="note">Shortlisted but not in the XI: ${out.map(p => esc(p.name)).join(', ')}.</p>` : ''}
+      <p class="note">Ringed players on the pitch are from the scouting list.</p>
+      <p><button id="sc-clear">Clear shortlist</button></p>`;
+  }
+
+  const q = S.scq.trim().toLowerCase();
+  const L = rows.filter(r => (!q || [r.p.name, r.p.posStr, r.p.nation, r.p.club].some(v => (v || '').toLowerCase().includes(q))) && (S.scgrp === 'ALL' || GRP[S.scgrp](r.p)) && (!S.scup || (r.o && r.o.gain >= -3)));
+  const K = {name: r => r.p.name.toLowerCase(), pos: r => posOrder(r.p), age: r => r.p.ageN, fit: r => r.o?.v, gain: r => r.o?.gain, value: r => r.p.valueN, wage: r => r.p.wageN, exp: r => r.p.expK, club: r => (r.p.club || '').toLowerCase()};
+  const k = K[S.scs.k] || K.gain, d = S.scs.d;
+  L.sort((a, b) => { const x = k(a), y = k(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * d; });
+  const mi = SCOUT.info.meta;
+  const cols = [['', 'Shortlist'], ['name', 'Player'], ['club', 'Club', 'club'], ['pos', 'Position'], ['age', 'Age', 'age'], ['fit', 'Best slot'], ['gain', 'Against your starter'], ['', 'Verdict'], ['value', 'Value', 'value'], ['wage', 'Wage', 'wage'], ['exp', 'Expires', 'expires'], ['', '']].filter(c => !c[2] || mi.has(c[2]));
+  const shown = S.scall ? L : L.slice(0, 200), on = new Set(sl);
+  const cellOf = (c, r) => {
+    const p = r.p, o = r.o;
+    switch (c) {
+      case 'Shortlist': return r.own ? '' : `<input type="checkbox" data-sl="${esc(p.name)}"${on.has(p.name) ? ' checked' : ''} aria-label="Shortlist ${esc(p.name)}">`;
+      case 'Player': return `<button class="lnk" data-p="${esc(pk(p))}">${esc(p.name)}</button>`;
+      case 'Club': return esc(p.club || '');
+      case 'Position': return esc(p.posStr || '');
+      case 'Age': return esc(p.age || '');
+      case 'Best slot': return o ? `${slotTag(o.s)} <span class="fit ${fc(o.v)}">${Math.round(o.v)}</span>` : '–';
+      case 'Against your starter': return o ? `<span class="${gainCls(o.gain)}">${signed(o.gain)}</span> <span class="mut">vs ${o.s.p ? `${esc(short(o.s.p.name))} ${Math.round(o.s.s)}` : 'nobody'}</span>` : '–';
+      case 'Verdict': return `<span class="verdict v-${r.vd[1]}">${r.vd[0]}</span>`;
+      case 'Value': return esc(p.value || '');
+      case 'Wage': return esc(p.wage || '');
+      case 'Expires': return esc(p.expires || '');
+      case '': return o?.s.p ? `<button data-scmp="${esc(JSON.stringify([pk(p), o.s.p.name, o.s.back.find(b => b.p !== o.s.p)?.p.name].filter(Boolean)))}">Compare</button>` : '';
+    }
+  };
+  $('#sc-t').innerHTML = `<thead><tr>${cols.map(([k, l]) => `<th>${k ? `<button data-scs="${k}"${S.scs.k === k ? ` aria-sort="${d > 0 ? 'ascending' : 'descending'}"` : ''}>${l}${S.scs.k === k ? (d > 0 ? ' ▲' : ' ▼') : ''}</button>` : l}</th>`).join('')}</tr></thead><tbody>${shown.map(r => `<tr>${cols.map(c => `<td>${cellOf(c[1], r)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  $('#sc-more').innerHTML = L.length > shown.length ? `<p><button id="sc-all">Show all ${L.length} players</button></p>` : (L.length ? '' : '<p class="note">No scouted players match.</p>');
+}
+
+/* ---------- under-19s ---------- */
+const U19_AGE = 19;
+const minutesOf = p => { const k = Object.keys(p.x).find(h => /^(minutes|mins|minutes played)$/i.test(h.trim())); if (!k) return null; const n = parseInt(String(p.x[k]).replace(/\D/g, ''), 10); return isNaN(n) ? null : n; };
+/* Earlier exports of the squad to compare with, and the one picked (Development tab and U19 share it) */
+/* Sample exports are only compared with each other, your own exports with yours */
+const growthOthers = () => { const cur = S.snaps.find(s => s.id === S.cur); return squadSnaps().filter(s => s.id !== S.cur && !s.sample === !cur?.sample); };
+function ensureBase(others) {
+  if (!others.some(s => s.id === S.base)) S.base = (S.cur === 'sample-mid' && others.find(s => s.id === 'sample-pre')) ? 'sample-pre' : others[others.length - 1]?.id;
+  return others.find(s => s.id === S.base);
+}
+function gainOf(p, q) {
+  const ks = new Set(p.gk ? [...GKG, ...MENT, ...PHYS] : OUT), ch = [];
+  let d = 0;
+  for (const k of ks) { const a = p.a[k], b = q.a[k]; if (a != null && b != null && a !== b) { ch.push([k, a - b]); d += a - b; } }
+  ch.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
+  return {d: Math.round(d * 10) / 10, ch};
+}
+function u19Status(p, o, inXI) {
+  if (inXI) return ['In your Best XI', 'G'];
+  if (o && o.gain >= -5) return ['Close to the first team', 'P'];
+  if (o && p.ageN >= 18 && o.gain <= -10) return ['Needs games: loan?', 'U'];
+  return ['Developing', 'N'];
+}
+function renderU19() {
+  const Y = DATA.players.filter(p => p.ageN != null && p.ageN <= U19_AGE);
+  const empty = t => { $('#u19-h').textContent = 'Under-19s'; $('#u19-sub').innerHTML = ''; $('#u19-body').innerHTML = `<p class="note">${t}</p>`; $('#u19-pitch').innerHTML = ''; $('#u19-side').innerHTML = ''; };
+  if (!DATA.info.meta.has('age')) return empty('This export has no Age column, so under-19s cannot be picked out. Add Age to your FM view and export again.');
+  if (!Y.length) return empty('No players aged 19 or under in this export.');
+  const xi = computeXI(), yxi = computeXI(undefined, undefined, null, Y.filter(p => !ui.out.includes(p.name)));
+  $('#u19-h').textContent = `${Y.length} player${Y.length === 1 ? '' : 's'} aged 19 or under`;
+  $('#u19-sub').innerHTML = `Best U19 XI in ${ui.formation}: average role fit <b>${Math.round(yxi.avg)}</b>, against ${Math.round(xi.avg)} for your Best XI.`;
+  $('#u19-pitch').innerHTML = pitchHTML(yxi, new Set(), -1, false);
+  const others = growthOthers(), bs = others.length ? ensureBase(others) : null, B = bs ? squadOf(bs) : null, base = B && !B.error ? B : null;
+  const rows = Y.map(p => {
+    const fs = slotFits(p, xi), here = fs.find(f => f.mine), o = here || fs[0];
+    const q = base?.byName.get(p.name);
+    return {p, o, top: rolesFor(p)[0], st: u19Status(p, o, !!here), mins: minutesOf(p), g: q ? gainOf(p, q).d : null};
+  });
+  const ORD = {G: 0, P: 1, U: 2, N: 3};
+  rows.sort((a, b) => ORD[a.st[1]] - ORD[b.st[1]] || (b.o?.gain ?? -99) - (a.o?.gain ?? -99));
+  const close = rows.filter(r => r.o).slice(0, 6);
+  $('#u19-side').innerHTML = `<h3>Closest to the first team</h3>${close.map((r, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span><button class="lnk" data-p="${esc(r.p.name)}">${esc(r.p.name)}</button><small class="mut" style="display:block;font-size:13px">${r.o.s.code} ${roleLabel(r.o.s.role)} · ${r.o.mine ? 'starts here' : `${signed(r.o.gain)} vs ${esc(short(r.o.s.p?.name || 'nobody'))}`}</small></span><div class="trk"><i style="width:${barW(r.o.v)}%"></i></div><b>${Math.round(r.o.v)}</b></div>`).join('')}
+    <p class="note" style="margin-top:10px">Score in their best Best XI slot. Players on the pitch are the strongest under-19 lineup in your formation.</p>`;
+  const mi = DATA.info.meta, hasPt = mi.has('potential') && Y.some(p => p.pt != null), hasMin = rows.some(r => r.mins != null), hasG = rows.some(r => r.g != null);
+  const cols = [['Player'], ['Age'], ['Position'], ['Best role'], ['Best first-team slot'], ['Status'], ...(hasPt ? [['Potential']] : []), ...(hasMin ? [['Minutes']] : []), ...(hasG ? [[`Change since ${bs.label}`]] : []), ...(mi.has('expires') ? [['Expires']] : [])];
+  const cellOf = (c, r) => {
+    const p = r.p, o = r.o;
+    switch (c) {
+      case 'Player': return `<button class="lnk" data-p="${esc(p.name)}">${esc(p.name)}</button>`;
+      case 'Age': return esc(p.age || '');
+      case 'Position': return esc(p.posStr || '');
+      case 'Best role': return r.top ? `<span class="fit ${fc(r.top.v)}">${Math.round(r.top.v)}</span> ${esc(r.top.r.name)}` : '–';
+      case 'Best first-team slot': return o ? `${slotTag(o.s)} <span class="fit ${fc(o.v)}">${Math.round(o.v)}</span> <span class="${gainCls(o.gain)}">${o.mine ? 'starts' : signed(o.gain)}</span>` : '–';
+      case 'Status': return `<span class="verdict v-${r.st[1]}">${r.st[0]}</span>`;
+      case 'Potential': return stars(p.pt);
+      case 'Minutes': return r.mins == null ? '–' : r.mins.toLocaleString();
+      case 'Expires': return esc(p.expires || '');
+      default: return r.g == null ? '<span class="mut">new</span>' : `<span class="${r.g > 0 ? 'gain-up' : r.g < 0 ? 'gain-dn' : 'mut'}">${r.g > 0 ? '+' : ''}${r.g}</span>`;
+    }
+  };
+  $('#u19-body').innerHTML = `<div class="scroll"><table class="stack">` +
+    `<thead><tr>${cols.map(c => `<th>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr${ui.out.includes(r.p.name) ? ' class="off"' : ''}>${cols.map(c => `<td data-l="${esc(c[0])}">${cellOf(c[0], r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="note">The best first-team slot is where they score highest against the player who starts there now. Close to the first team: within 5 points. Needs games: 18 or older and 10 or more points behind, so a loan may help them develop.${hasG ? ' Change is total attribute points gained since the earlier export picked on the Development tab.' : ''}</p>`;
+}
+
 /* ---------- development ---------- */
 function renderGrowth() {
-  const others = S.snaps.filter(s => s.id !== S.cur);
+  const others = growthOthers();
   if (!others.length) { $('#gr-base').innerHTML = ''; $('#gr-h').textContent = 'Development'; $('#gr-body').innerHTML = '<p class="note">Import a second export later in the season to see who is improving.</p>'; return; }
-  if (!others.some(s => s.id === S.base)) S.base = (S.cur === 'sample-mid' && others.find(s => s.id === 'sample-pre')) ? 'sample-pre' : others[others.length - 1].id;
+  ensureBase(others);
   $('#gr-base').innerHTML = others.map(s => `<option value="${esc(s.id)}"${s.id === S.base ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
   const B = squadOf(S.snaps.find(s => s.id === S.base));
   if (B.error) { $('#gr-body').innerHTML = `<p class="note">${esc(B.error)}</p>`; return; }
   const rows = DATA.players.map(p => {
     const q = B.byName.get(p.name);
-    if (!q) return null;
-    const ks = new Set(p.gk ? [...GKG, ...MENT, ...PHYS] : OUT), ch = [];
-    let d = 0;
-    for (const k of ks) { const a = p.a[k], b = q.a[k]; if (a != null && b != null && a !== b) { ch.push([k, a - b]); d += a - b; } }
-    ch.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
-    return {p, d: Math.round(d * 10) / 10, ch};
+    return q ? {p, ...gainOf(p, q)} : null;
   }).filter(Boolean).sort((a, b) => b.d - a.d);
   const nw = DATA.players.filter(p => !B.byName.has(p.name)), gone = B.players.filter(q => !DATA.byName.has(q.name));
   const t = rows[0];
@@ -495,8 +682,10 @@ const viewText = () => VIEW_COLUMNS.map(([g, cs]) => `${g}: ${cs.join(', ')}`).j
 function renderImport() {
   const v = VERSIONS[ui.impVer] || VERSIONS[DEFAULT_VERSION];
   $('#imp-ver').innerHTML = verOptions(ui.impVer);
+  $('#imp-kind').value = ui.impKind === 'scout' ? 'scout' : 'squad';
   $('#howto').innerHTML = `<h3>Getting an export out of ${esc(v.short)}</h3><ol>${v.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` +
     (v.link ? `<p><a href="${esc(v.link[1])}" target="_blank" rel="noopener">${esc(v.link[0])}</a></p>` : '') +
+    `<p class="note"><b>Scouting list:</b> export a Player Search or your scouting shortlist the same way, with the same view, and choose "A scouting list" above. It is kept beside your squad and shown on the Scouting tab.</p>` +
     '<p class="note">Files are read in your browser and never uploaded. Attribute ranges from partial scouting such as 12-15 are read as their middle value.</p>';
   $('#viewkit').innerHTML = `<h3>The custom view</h3>` +
     (v.view ? `<p><a class="btn pri" href="${esc(v.view)}" download>Download the ${esc(v.short)} view</a></p><p class="note">In ${esc(v.short)}, open the view menu on your Squad screen and choose Import View, then pick the downloaded file.</p>` :
@@ -505,7 +694,8 @@ function renderImport() {
     <p><button id="copy-cols">Copy column list</button> <span id="copy-ok" class="note" role="status"></span></p>`;
   $('#imp-list').innerHTML = S.snaps.map(s => {
     const d = squadOf(s);
-    return `<div class="ds"><span><b>${esc(s.label)}</b> <span class="mut">${esc(VERSIONS[s.ver]?.short || '')} · ${d.error ? 'could not be read' : `${d.players.length} players · ${d.info.attrs.size} attributes`}${s.id === S.cur ? ' · showing now' : ''}</span></span><span>${s.id !== S.cur ? `<button data-ds="${esc(s.id)}">Show</button> ` : ''}${s.sample ? '' : `<button data-del="${esc(s.id)}">${S.arm === s.id ? 'Confirm delete' : 'Delete'}</button>`}</span></div>`;
+    const sc = isScout(s), now = sc ? s.id === ui.scout : s.id === S.cur;
+    return `<div class="ds"><span><b>${esc(s.label)}</b> <span class="mut">${sc ? 'Scouting list · ' : ''}${esc(VERSIONS[s.ver]?.short || '')} · ${d.error ? 'could not be read' : `${d.players.length} players · ${d.info.attrs.size} attributes`}${now ? (sc ? ' · open on Scouting' : ' · showing now') : ''}</span></span><span>${!now ? `<button data-${sc ? 'scshow' : 'ds'}="${esc(s.id)}">Show</button> ` : ''}${s.sample ? '' : `<button data-del="${esc(s.id)}">${S.arm === s.id ? 'Confirm delete' : 'Delete'}</button>`}</span></div>`;
   }).join('');
 }
 const msg = (ok, html) => { $('#imp-msg').innerHTML = `<div class="msg ${ok ? 'ok' : 'err'}">${html}</div>`; };
@@ -516,18 +706,21 @@ function ingest(txt, name, enc) {
   const sq = buildSquad(t.headers, t.rows);
   if (sq.error) { msg(false, esc(sq.error) + `<br><span class="note">Headings found: ${esc(t.headers.slice(0, 14).join(', '))}${t.headers.length > 14 ? '…' : ''}</span>`); return; }
   const label = `${name} · ${new Date().toLocaleDateString(undefined, {day: 'numeric', month: 'short', year: 'numeric'})}`;
-  const snap = {id: 'u' + Date.now(), label, ver: ui.impVer, headers: t.headers, rows: t.rows};
+  const scout = ui.impKind === 'scout';
+  const snap = {id: 'u' + Date.now(), label, ver: ui.impVer, headers: t.headers, rows: t.rows, ...(scout ? {kind: 'scout'} : {})};
   S.snaps.push(snap);
   const kept = saveSnaps();
   const miss = (sq.players.some(p => !p.gk) ? OUT : GKG).filter(a => !sq.info.attrs.has(a));
   const garbled = t.rows.slice(0, 50).some(r => r.some(c => c.includes('Ã') || c.includes('Â') || c.includes(BAD_CHAR)));
-  msg(true, `Read <b>${sq.players.length} players</b> and <b>${sq.info.attrs.size}</b> attributes (${esc(t.kind)}, ${esc(enc)}).` +
+  msg(true, `Read <b>${sq.players.length} ${scout ? 'scouted ' : ''}players</b> and <b>${sq.info.attrs.size}</b> attributes (${esc(t.kind)}, ${esc(enc)}).` +
     (sq.info.noName ? '<br><b>This file has no Player (name) column</b>, so players are labelled by row, position and age (for example #12 ST (C) 24). Add the Player column to your view in FM and export again to see names, and to compare exports on the Development tab.' : '') +
     (sq.info.starsBad ? '<br><b>Ability and potential stars were ignored:</b> every player in the file has 4.5 or 5 stars, which happens when the export plugin misreads the star icons. Those columns stay blank for this file.' : '') +
     (miss.length ? `<br>Missing attributes: ${miss.map(lab).join(', ')}. Role scores use the attributes that are there; add the rest to your FM view for full accuracy.` : '') +
     (sq.info.extra.length ? `<br>Other columns kept on player pages: ${esc(sq.info.extra.join(', '))}.` : '') +
     (garbled ? '<br>Some names look garbled. If so, open the file in a text editor, save it as UTF-8 and import it again.' : '') +
-    (kept ? '' : '<br>This browser could not save the export (storage is full or turned off), so you will need to import it again next visit.'));
+    (kept ? '' : '<br>This browser could not save the export (storage is full or turned off), so you will need to import it again next visit.') +
+    (scout ? '<br><a href="#scout">See how they fit your squad on the Scouting tab</a>.' : ''));
+  if (scout) { ui.scout = snap.id; saveUI(); pickScout(); renderImport(); return; }
   S.sel = null; S.cmp = [];
   setData(snap.id);
 }
@@ -545,11 +738,11 @@ async function copyText(text) {
 }
 
 /* ---------- shell ---------- */
-const TABS = ['xi', 'tactics', 'squad', 'player', 'matrix', 'compare', 'growth', 'roles', 'import'];
-const R = {xi: renderXI, tactics: renderTactics, squad: renderSquad, player: renderPlayer, matrix: renderMatrix, compare: renderCompare, growth: renderGrowth, roles: renderRoles, import: renderImport};
+const TABS = ['xi', 'tactics', 'squad', 'u19', 'scout', 'player', 'matrix', 'compare', 'growth', 'roles', 'import'];
+const R = {xi: renderXI, tactics: renderTactics, squad: renderSquad, u19: renderU19, scout: renderScout, player: renderPlayer, matrix: renderMatrix, compare: renderCompare, growth: renderGrowth, roles: renderRoles, import: renderImport};
 function render() {
   const cur = S.snaps.find(s => s.id === S.cur);
-  $('#ds').innerHTML = S.snaps.map(s => `<option value="${esc(s.id)}"${s.id === S.cur ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+  $('#ds').innerHTML = squadSnaps().map(s => `<option value="${esc(s.id)}"${s.id === S.cur ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
   $('#ver').innerHTML = verOptions(VER);
   $('#note').textContent = cur?.sample ? 'Sample squad of fictional players. Use Import to load your own export.' : `${DATA.players.length} players loaded from your ${VERSIONS[VER].short} export.`;
   document.querySelectorAll('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + S.tab));
@@ -586,15 +779,21 @@ document.addEventListener('click', async e => {
     saveUI(); clearCache(); renderRoles(); return;
   }
   if ((el = t.closest('[data-ds]'))) { setData(el.dataset.ds); return; }
+  if ((el = t.closest('[data-scshow]'))) { ui.scout = el.dataset.scshow; saveUI(); pickScout(); go('scout'); return; }
+  if ((el = t.closest('[data-scs]'))) { const k = el.dataset.scs; S.scs = S.scs.k === k ? {k, d: -S.scs.d} : {k, d: ['name', 'pos', 'exp', 'club', 'age'].includes(k) ? 1 : -1}; renderScout(); return; }
+  if ((el = t.closest('[data-scmp]'))) { S.cmp = JSON.parse(el.dataset.scmp); go('compare'); return; }
   if ((el = t.closest('[data-del]'))) {
     const id = el.dataset.del;
     if (S.arm !== id) { S.arm = id; renderImport(); return; }
-    S.arm = null; S.snaps = S.snaps.filter(s => s.id !== id); SQ.delete(id); saveSnaps();
+    S.arm = null; S.snaps = S.snaps.filter(s => s.id !== id); SQ.delete(id); SCQ.delete(id); saveSnaps();
+    if (ui.scout === id) { ui.scout = null; saveUI(); pickScout(); }
     if (S.cur === id) setData('sample-mid'); else renderImport();
     return;
   }
   if (t.closest('#xi-reset')) { delete ui.slotRoles[formKey()]; saveUI(); renderXI(); return; }
   if (t.closest('#sq-all')) { S.all = true; renderSquad(); return; }
+  if (t.closest('#sc-all')) { S.scall = true; renderScout(); return; }
+  if (t.closest('#sc-clear')) { ui.short[ui.scout] = []; saveUI(); renderScout(); return; }
   if (t.closest('#pl-cmp')) { S.cmp = [S.sel, ...S.cmp.filter(n => n && n !== S.sel)].slice(0, 3); go('compare'); return; }
   if (t.closest('#ro-reset')) { const r = RB[S.redit]; r.key = [...r.dk]; r.pref = [...r.dp]; delete edits()[r.id]; saveUI(); clearCache(); renderRoles(); return; }
   if (t.closest('#ro-resetall')) { ui.edits[roleSetKey()] = {}; ui.kw = 3; ui.pw = 1; saveUI(); loadRoles(VER); renderRoles(); return; }
@@ -604,6 +803,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', e => {
   const t = e.target, id = t.id;
   if (t.dataset.out != null) { toggleOut(t.dataset.out, t.checked); renderSquad(); return; }
+  if (t.dataset.sl != null) { const n = t.dataset.sl, L = shortlist().filter(x => x !== n); if (t.checked) L.push(n); ui.short[ui.scout] = L; saveUI(); renderScout(); return; }
   if (id === 'ds') setData(t.value);
   else if (id === 'ver') {
     const s = S.snaps.find(x => x.id === S.cur);
@@ -612,6 +812,10 @@ document.addEventListener('change', e => {
     loadRoles(t.value); render();
   }
   else if (id === 'imp-ver') { ui.impVer = t.value; saveUI(); renderImport(); }
+  else if (id === 'imp-kind') { ui.impKind = t.value; saveUI(); }
+  else if (id === 'sc-list') { ui.scout = t.value; S.scall = false; saveUI(); pickScout(); renderScout(); }
+  else if (id === 'sc-grp') { S.scgrp = t.value; renderScout(); }
+  else if (id === 'sc-up') { S.scup = t.checked; renderScout(); }
   else if (id === 'xi-f') { ui.formation = t.value; S.slot = null; saveUI(); renderXI(); }
   else if (id === 'xi-fam') { ui.fam = t.checked; saveUI(); renderXI(); }
   else if (/^xi-role-\d$/.test(id)) { const arr = slotRoles().map(rs => rs.map(r => r.id)); arr[S.slot][+id.slice(-1)] = t.value; ui.slotRoles[formKey()] = arr; saveUI(); renderXI(); }
@@ -627,7 +831,10 @@ document.addEventListener('change', e => {
   else if (id === 'ro-kw' || id === 'ro-pw') { const v = parseFloat(t.value); if (!isNaN(v) && v >= 0) { ui[id === 'ro-kw' ? 'kw' : 'pw'] = v; saveUI(); clearCache(); renderRoles(); } }
   else if (id === 'file' && t.files[0]) { readFile(t.files[0]); t.value = ''; }
 });
-document.addEventListener('input', e => { if (e.target.id === 'sq-q') { S.q = e.target.value; renderSquad(); } });
+document.addEventListener('input', e => {
+  if (e.target.id === 'sq-q') { S.q = e.target.value; renderSquad(); }
+  else if (e.target.id === 'sc-q') { S.scq = e.target.value; const pos = e.target.selectionStart; renderScout(); e.target.setSelectionRange?.(pos, pos); }
+});
 const drop = $('#drop');
 ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));

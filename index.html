@@ -27,6 +27,8 @@
     <a href="#xi">Best XI</a>
     <a href="#tactics">Tactics</a>
     <a href="#squad">Squad</a>
+    <a href="#u19">U19</a>
+    <a href="#scout">Scouting</a>
     <a href="#player">Player</a>
     <a href="#matrix">Role matrix</a>
     <a href="#compare">Compare</a>
@@ -73,11 +75,38 @@
     <div id="sq-more"></div>
   </section>
 
+  <section id="v-u19" class="view">
+    <h2 id="u19-h">Under-19s</h2>
+    <p class="weakline" id="u19-sub"></p>
+    <div class="xi">
+      <div class="pitch" id="u19-pitch"></div>
+      <div class="card" id="u19-side"></div>
+    </div>
+    <div id="u19-body" style="margin-top:20px"></div>
+  </section>
+
+  <section id="v-scout" class="view">
+    <h2 id="sc-h">Scouting</h2>
+    <p class="note" id="sc-note"></p>
+    <div class="ctl">
+      <label for="sc-list">List <select id="sc-list"></select></label>
+      <input type="search" id="sc-q" placeholder="Search name, club, position or nation" aria-label="Search scouted players">
+      <label for="sc-grp">Show <select id="sc-grp"><option value="ALL">All players</option><option value="GK">Goalkeepers</option><option value="DEF">Defenders</option><option value="MID">Midfielders</option><option value="ATT">Attackers</option></select></label>
+      <label class="chk" for="sc-up"><input type="checkbox" id="sc-up"> Only players who would start or rival a starter</label>
+    </div>
+    <div class="xi">
+      <div class="pitch" id="sc-pitch"></div>
+      <div class="card" id="sc-short"></div>
+    </div>
+    <div class="scroll" style="margin-top:20px"><table id="sc-t"></table></div>
+    <div id="sc-more"></div>
+  </section>
+
   <section id="v-player" class="view">
     <div class="ctl">
       <label for="pl-sel">Player <select id="pl-sel"></select></label>
       <button id="pl-cmp">Add to compare</button>
-      <label class="chk" for="pl-av"><input type="checkbox" id="pl-av"> Available for selection</label>
+      <label class="chk" for="pl-av" id="pl-avl"><input type="checkbox" id="pl-av"> Available for selection</label>
     </div>
     <div id="pl-body"></div>
   </section>
@@ -136,10 +165,10 @@
   </section>
 
   <section id="v-import" class="view">
-    <h2>Bring in your squad</h2>
+    <h2>Bring in your squad or a scouting list</h2>
     <div class="imp">
       <div>
-        <p class="ctl"><label for="imp-ver">This export is from <select id="imp-ver"></select></label></p>
+        <p class="ctl"><label for="imp-kind">This file is <select id="imp-kind"><option value="squad">My squad</option><option value="scout">A scouting list</option></select></label> <label for="imp-ver">from <select id="imp-ver"></select></label></p>
         <label class="drop" id="drop" for="file">
           <input type="file" id="file" accept=".csv,.txt,.tsv,.rtf,.html,.htm">
           <b>Drop an export here</b>
@@ -154,7 +183,7 @@
     </div>
     <div class="card viewkit" id="viewkit"></div>
     <h3 style="margin-top:28px">Datasets</h3>
-    <p class="note">Imports are kept in this browser so you can track development between exports. Export again later in the season and the Development view compares the two.</p>
+    <p class="note">Imports are kept in this browser so you can track development between exports. Export again later in the season and the Development view compares the two. Scouting lists are kept separately and compared with whichever squad is showing.</p>
     <div id="imp-list"></div>
   </section>
 </main>
@@ -167,6 +196,6 @@
 <script src="js/knowledge.js"></script>
 <script src="js/sample.js"></script>
 <script src="js/app.js"></script>
-<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('#paste,#sq-q').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('#paste,#sq-q,#sc-q').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>
 </html>

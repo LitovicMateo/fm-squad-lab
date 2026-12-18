@@ -1,5 +1,5 @@
 /* Sample squad of fictional players, generated in the same format as the FM26 plugin's CSV,
-   so it runs through the real import code. Two snapshots show the Development view. */
+   so it runs through the real import code. Two snapshots show the Development view; a scouting list shows the Scouting view. */
 
 const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -29,15 +29,33 @@ const SAMPLE = [
   ['Ruben Kastelic','SVN',26,'AM (C)',15,'Pas Vis Tec Fir Dec Fla Lon','Str Tck Mar Hea','Perfectionist','Right'],
   ['Teodor Vass','HUN',24,'ST (C)',15,'Fin OtB Cmp Acc Fir Dri','Mar Tck Pos','Driven','Right'],
   ['Kwame Asante-Lyle','GHA',29,'ST (C)',13,'Hea Str Jum Bra Fin','Acc Agi Dri','Resolute','Right'],
-  ['Luca Fioravanti','ITA',20,'AM (C), ST (C)',12,'Fin Fir Tec Cmp Vis','Str Hea Sta','Ambitious','Left']
+  ['Luca Fioravanti','ITA',20,'AM (C), ST (C)',12,'Fin Fir Tec Cmp Vis','Str Hea Sta','Ambitious','Left'],
+  ['Milo Ferrante','ITA',17,'D (C)',10,'Hea Jum Tck Mar','Pas Cmp Dec','Determined','Right'],
+  ['Arvid Holm','SWE',18,'DM, M (C)',11,'Pas Tea Wor Ant Fir','Str Pac','Professional','Left'],
+  ['Jonah Okeke','ENG',16,'ST (C)',9,'Acc Pac Fin Dri','Str Cmp','Ambitious','Right']
+];
+/* Sample scouting list: same fields plus club. Clubs and players are fictional. */
+const SCOUT_SAMPLE = [
+  ['Emil Rask','DEN',23,'D (C)',16,'Mar Pos Hea Jum Pas Cmp','Fla Lon','Professional','Right','SK Brenstad'],
+  ['Joaquín Ferro','ARG',21,'D/WB (L)',15,'Acc Pac Cro Sta Wor Tck','Hea Jum','Driven','Left','Vallmora CF'],
+  ['Moussa Diallo-Kane','SEN',25,'DM, M (C)',16,'Tck Ant Pos Str Sta Wor Tea','Fla Fin','Resolute','Right','Union Saint-Lys'],
+  ['Ilir Krasniqi','KOS',19,'AM (RL)',14,'Dri Acc Pac Fla Tec Agi','Str Hea Mar','Ambitious','Left','Dinamo Kravec'],
+  ['Henrik Solberg','NOR',30,'ST (C)',15,'Hea Str Jum Fin Bra OtB','Acc Agi','Professional','Right','FK Fjellvik'],
+  ['Tomás Ibarra','CHI',27,'GK',15,'Ref Han 1v1 Aer Cmd Kic','Thr','Balanced','Right','AS Monterra'],
+  ['Lewin Hartmann','GER',24,'M (C)',14,'Pas Vis Fir Tec Dec','Str Hea','Perfectionist','Left','Athletic Port Lowell'],
+  ['Ayo Bankole','NGA',18,'ST (C)',12,'Acc Pac Fin OtB','Cmp Dec Str','Spirited','Right','Vallmora CF'],
+  ['Marek Holub','CZE',29,'D (R), WB (R)',12,'Sta Wor Tck','Dri Fla','Fairly Determined','Right','Dinamo Kravec'],
+  ['Sébastien Okafor','FRA',22,'AM (C)',16,'Vis Pas Tec Fir Dec Fla OtB','Tck Mar Hea','Driven','Right','Union Saint-Lys'],
+  ['Pau Ribera','ESP',26,'M/AM (R)',13,'Cro Dri Acc Tec','Hea Str','Balanced','Right','AS Monterra'],
+  ['Nikolai Varga','HUN',31,'D (LC)',13,'Mar Hea Pos Lea','Pac Acc','Resolute','Left','FK Fjellvik']
 ];
 const TPL = {GK:'Ref Han Aer Cmd 1v1 Kic',DC:'Hea Mar Tck Pos Jum Str',DW:'Tck Mar Cro Sta Pac Wor',DM:'Tck Pos Ant Tea Cnt',MC:'Pas Fir Dec Tea Sta',W:'Cro Dri Acc Pac Tec',AMC:'Pas Fir Tec Vis Dec',ST:'Fin OtB Cmp Fir Hea'};
 const OUTTECH = ['Cor','Cro','Dri','Fin','Fre','Hea','Lon','LTh','Mar','Pen','Tck','Tec'];
 
-function genBase() {
-  const R = rng(2026), ri = (a, b) => a + Math.floor(R() * (b - a + 1));
+function genBase(list = SAMPLE, seed = 2026) {
+  const R = rng(seed), ri = (a, b) => a + Math.floor(R() * (b - a + 1));
   const fv = v => v < 1 ? `€${Math.round(v * 1000)}K` : `€${v < 10 ? Math.round(v * 10) / 10 : Math.round(v)}M`;
-  return SAMPLE.map(([name, nation, age, pos, q, hi, lo, pers, foot]) => {
+  return list.map(([name, nation, age, pos, q, hi, lo, pers, foot, club]) => {
     const c = [...parsePos(pos)][0], gk = c === 'GK';
     const tk = gk ? 'GK' : c === 'DC' ? 'DC' : /^(DL|DR|WB)/.test(c) ? 'DW' : ['DM','MC','AMC','ST'].includes(c) ? c : 'W';
     const T = TPL[tk].split(' '), H = hi.split(' '), L = lo.split(' '), a = {};
@@ -59,7 +77,7 @@ function genBase() {
     const stars = Math.max(.5, Math.min(5, Math.round(q - 6) / 2));
     const pot = Math.min(5, stars + (age <= 20 ? 1.5 : age <= 23 ? 1 : age <= 25 ? .5 : 0));
     const wk = Math.round(2 ** (q / 2.2)), val = 2 ** ((q - 8) / 1.4) * (age <= 23 ? 1.4 : age >= 30 ? .5 : 1);
-    return {name, nation, age, pos, stars, pot, pers, foot, value: `${fv(val * .85)} - ${fv(val * 1.15)}`, wage: `€${(wk * 1000).toLocaleString('en-US')} p/w`, exp: `30/6/${2027 + ri(0, 4)}`, a};
+    return {name, club, nation, age, pos, stars, pot, pers, foot, value: `${fv(val * .85)} - ${fv(val * 1.15)}`, wage: `€${(wk * 1000).toLocaleString('en-US')} p/w`, exp: `30/6/${2027 + ri(0, 4)}`, a};
   });
 }
 
@@ -75,13 +93,15 @@ function derivePre(base) {
 }
 
 function toSnap(list, id, label) {
-  const headers = ['Inf','Player','Nation','Position','Age','Ability','Potential','Personality','Preferred Foot','Transfer Value','Wage','Expires',...ATTRS.map(lab)];
+  const club = list.some(p => p.club);
+  const headers = ['Inf','Player',...(club ? ['Club'] : []),'Nation','Position','Age','Ability','Potential','Personality','Preferred Foot','Transfer Value','Wage','Expires',...ATTRS.map(lab)];
   const f = n => String(n).replace('.', ',');
-  const rows = list.map(p => ['', p.name, p.nation, p.pos, String(p.age), f(p.stars), f(p.pot), p.pers, p.foot, p.value, p.wage, p.exp, ...ATTRS.map(k => String(p.a[k]))]);
+  const rows = list.map(p => ['', p.name, ...(club ? [p.club] : []), p.nation, p.pos, String(p.age), f(p.stars), f(p.pot), p.pers, p.foot, p.value, p.wage, p.exp, ...ATTRS.map(k => String(p.a[k]))]);
   return {id, label, ver: DEFAULT_VERSION, headers, rows, sample: true};
 }
 
 function sampleSnaps() {
   const base = genBase();
-  return [toSnap(derivePre(base), 'sample-pre', 'Sample squad · pre-season'), toSnap(base, 'sample-mid', 'Sample squad · mid-season')];
+  return [toSnap(derivePre(base), 'sample-pre', 'Sample squad · pre-season'), toSnap(base, 'sample-mid', 'Sample squad · mid-season'),
+    {...toSnap(genBase(SCOUT_SAMPLE, 404), 'sample-scout', 'Sample scouting list'), kind: 'scout'}];
 }
