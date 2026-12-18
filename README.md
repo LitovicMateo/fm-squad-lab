@@ -12,7 +12,7 @@ A squad analysis tool for Football Manager exports. Drop in a player export and 
 - **Role matrix**: every player against every role in an area of the pitch.
 - **Compare**: up to three players side by side, from your squad, youth team or scouting list, with a written scouting report: each player's profile, strengths and concerns, head to head by area, the biggest gaps, who suits which role, and a verdict.
 - **Development**: attribute changes between two exports of the same squad.
-- **Role editor**: change which attributes count for each role.
+- **Role editor**: change which attributes count for each role, and how much the match-engine weighting counts. Role fit adds the physical attributes that engine tests show matter for each position (pace and acceleration everywhere, jumping reach for centre-backs and strikers, agility for goalkeepers), with links to the tests.
 
 It is plain HTML, CSS and JavaScript with no build step and no server. Exports are read in the browser and never uploaded; imports and settings are kept in the browser's local storage.
 

@@ -3,6 +3,10 @@
    conf: 'high' | 'medium' | 'low'. Edit freely: the app only reads this data. */
 
 const SOURCES = {
+  fma_fm27:   ['FM-Arena: FM27 match engine, what we know so far (attribute tests per position)', 'https://fm-arena.com/threads/fm27-match-engine-what-we-know-so-far.122/'],
+  rs_fm24:    ['RealSport101: FM24 community test suggests only 9 attributes matter', 'https://realsport101.com/football-manager/fm24-only-9-attributes-really-matter-claims-community-test/'],
+  si_pace26:  ['SI Community: FM26, can a squad with 20 pace and 20 acceleration win the league?', 'https://community.sports-interactive.com/forums/topic/600169-fm26-can-a-squad-with-20-pace-20-acceleration-and-1-for-everything-else-win-the-league/'],
+  fmp_attrs:  ['FM Projects: attributes that actually matter', 'https://fmprojects.substack.com/p/attributes-that-actually-matter'],
   si_ipoop:   ['Football Manager: In Possession, Out of Possession (FM26 feature)', 'https://www.footballmanager.com/fm26/features/possession-out-possession-fm26s-new-tactical-evolution'],
   si_wide:    ['Football Manager: FM26 wide roles', 'https://www.footballmanager.com/node/1051'],
   si_strikers:['Football Manager Dugout: dominate with dual strikers', 'https://www.footballmanager.com/the-dugout/dominate-dual-strikers-fm26'],
@@ -232,3 +236,29 @@ const TACTIC_RULES = [
   {t: 'Strikerless shapes were very strong at launch; patch 26.1.3 (February 2026) improved defending against them and changed many tactics, so only trust tests on 26.2 or later.', src: ['strikerless', 'fms_1313'], conf: 'medium'},
   {t: 'Do not change tactics often: familiarity builds slowly. Judge friendlies by how players behave, not the score.', src: ['p4fm_tips', 'fms_conv'], conf: 'medium'}
 ];
+
+/* Match-engine weighting for physical attributes.
+   Engine tests in FM24, FM26 and FM27 agree that Pace and Acceleration move results more than any other
+   attribute, for every outfield position, with Jumping Reach next and far more for centre-backs and
+   strikers. Stamina, Balance, Strength and Agility follow. Natural Fitness has no effect inside a match.
+   Goalkeepers are different: Agility (with Reflexes) dominates and pace barely matters.
+   These weights are added to every role in the position group, on top of the role's own key (3) and
+   preferred (1) attributes, so a weight of 3 counts like one more key attribute. Values are scaled from
+   the per-position table in the FM27 tests (centre-back Jumping Reach about five times a DM's) and
+   checked against the FM26 ranking (Pace, Acceleration, then Work Rate, Jumping Reach, Agility). */
+const ENGINE = {
+  GK: {w: {Agi: 2.5, Pac: .3, Acc: .3}, why: 'Agility decides most saves; keepers barely use pace.'},
+  CB: {w: {Jum: 4, Acc: 2.6, Pac: 1.8, Bal: 1.3, Str: 1.2, Sta: 1}, why: 'Jumping Reach is worth more for a centre-back than anywhere else, then acceleration to recover.'},
+  FB: {w: {Acc: 2.4, Pac: 2.4, Sta: 1.4, Jum: 1.1, Bal: .8, Agi: .6, Str: .4}, why: 'Full-backs and wing-backs live on pace, acceleration and stamina.'},
+  MID: {w: {Acc: 2.1, Pac: 1.7, Sta: 1.3, Jum: .8, Bal: .6, Agi: .6, Str: .5}, why: 'Midfielders gain most from acceleration and stamina; jumping matters least here.'},
+  W: {w: {Pac: 2.8, Acc: 2.6, Agi: .9, Sta: 1.3, Bal: .6, Jum: .8, Str: .3}, why: 'Wide attackers are judged on pace and acceleration above all.'},
+  AM: {w: {Pac: 2.4, Acc: 2.1, Sta: 1.4, Jum: 1.4, Agi: .8, Bal: .5, Str: .4}, why: 'Pace and acceleration first, then stamina for pressing.'},
+  ST: {w: {Pac: 3, Acc: 2.8, Jum: 2.7, Bal: 1.3, Str: 1, Sta: 1, Agi: .7}, why: 'Strikers need pace and acceleration, and Jumping Reach matters nearly as much as for centre-backs.'}
+};
+/* Returns are not linear: pace, acceleration, stamina and strength hurt most when low (concave),
+   Jumping Reach pays off most at the top end (convex). Both curves keep 1 and 20 where they are. */
+const ENGINE_CURVE = {Pac: .75, Acc: .75, Sta: .7, Str: .75, Jum: 1.3};
+const ENGINE_SRC = ['fma_fm27', 'si_pace26', 'rs_fm24', 'fmp_attrs'];
+const engineGroup = code => code === 'GK' ? 'GK' : code === 'DC' ? 'CB' : ['DL', 'DR', 'WBL', 'WBR'].includes(code) ? 'FB' : ['DM', 'MC'].includes(code) ? 'MID' : ['ML', 'MR', 'AML', 'AMR'].includes(code) ? 'W' : code === 'AMC' ? 'AM' : 'ST';
+const engineValue = (a, v) => ENGINE_CURVE[a] ? 20 * (v / 20) ** ENGINE_CURVE[a] : v;
+

@@ -1,7 +1,7 @@
 /* App state, scoring, views and events. Loaded last. */
 {
 /* ---------- state ---------- */
-const ui = Object.assign({formation: '4-2-3-1', slotRoles: {}, fam: true, kw: 3, pw: 1, out: [], edits: {}, impVer: DEFAULT_VERSION, impKind: 'squad', tags: [], short: {}, scout: null, youth: null}, store.get('ui', {}));
+const ui = Object.assign({formation: '4-2-3-1', slotRoles: {}, fam: true, kw: 3, pw: 1, ew: 1, out: [], edits: {}, impVer: DEFAULT_VERSION, impKind: 'squad', tags: [], short: {}, scout: null, youth: null}, store.get('ui', {}));
 const saveUI = () => store.set('ui', ui);
 const S = {tab: 'xi', sel: null, q: '', grp: 'ALL', sort: {k: 'fit', d: -1}, cmp: [], base: null, mgrp: 'MC', mnat: true, msort: null, redit: 'BPD', slot: null, all: false, arm: null, scq: '', scgrp: 'ALL', scup: false, scs: {k: 'gain', d: -1}, scall: false, wwho: 'squad', wf: 'all', wsort: {k: 'diff', d: -1},
   snaps: [...sampleSnaps(), ...store.get('snaps', [])], cur: store.get('cur', 'sample-mid')};
@@ -54,6 +54,8 @@ function fit(p, r) {
   let s = 0, w = 0;
   for (const a of r.key) { const v = p.a[a]; if (v != null) { s += v * ui.kw; w += ui.kw; } }
   for (const a of r.pref) { const v = p.a[a]; if (v != null) { s += v * ui.pw; w += ui.pw; } }
+  // match-engine weighting: physical attributes that move results for this position, on top of the role's own
+  if (ui.ew > 0 && w) for (const [a, ew] of Object.entries(ENGINE[engineGroup(r.pos[0])].w)) { const v = p.a[a]; if (v != null) { s += engineValue(a, v) * ew * ui.ew; w += ew * ui.ew; } }
   const o = w ? s / w * 5 : null;
   FC.set(k, o);
   return o;
@@ -939,11 +941,16 @@ function renderRoles() {
     rs.forEach(r => seen.add(r.id));
     return rs.length ? `<optgroup label="${l}">${rs.map(r => `<option value="${r.id}"${r.id === S.redit ? ' selected' : ''}>${esc(r.full)} (${r.ab})${ed[r.id] ? ' · edited' : ''}</option>`).join('')}</optgroup>` : '';
   }).join('');
-  $('#ro-kw').value = ui.kw; $('#ro-pw').value = ui.pw;
+  $('#ro-kw').value = ui.kw; $('#ro-pw').value = ui.pw; $('#ro-ew').value = ui.ew;
   $('#ro-ver').textContent = VERSIONS[VER].rolesNote || `Roles for ${VERSIONS[VER].short}.`;
   const r = RB[S.redit], gk = isGKRole(r);
   $('#ro-body').innerHTML = `<p class="note">${esc(r.full)} plays at ${r.pos.join(', ')}. ${PHASED && !r.pref.length ? `${r.key.length} key attributes` : `${r.key.length} key and ${r.pref.length} preferred attributes`}${ed[r.id] ? ', edited by you' : ''}.${r.low ? ' <span class="conf c-low">community list</span> No game-derived source was found for this role, so these attributes are less certain.' : ''}</p><div class="attrs" style="margin-top:0">${groupsFor(gk).map(([g, L]) => `<div class="card"><h3>${g}</h3>${L.map(a => { const s = r.key.includes(a) ? 2 : r.pref.includes(a) ? 1 : 0; return `<button class="ab s${s}" data-cyc="${a}" aria-label="${FULL[a]}: ${['not used', 'preferred', 'key'][s]}"><span>${FULL[a]}</span><em>${['', 'Preferred', 'Key'][s]}</em></button>`; }).join('')}</div>`).join('')}</div>`;
   const top = DATA.players.filter(p => p.gk === gk).map(p => ({p, v: fit(p, r), f: roleFam(p, r)})).filter(o => o.v != null).sort((a, b) => b.v - a.v).slice(0, 12);
+  const eg = ENGINE[engineGroup(r.pos[0])], ew = Object.entries(eg.w).sort((a, b) => b[1] - a[1]);
+  $('#ro-body').insertAdjacentHTML('beforeend', `<div class="card" style="margin-top:16px"><h3>Match-engine weighting${ui.ew > 0 ? '' : ' (off)'}</h3>
+    <p class="note">${esc(eg.why)} Added to this role on top of its own attributes${ui.ew !== 1 ? `, times ${ui.ew}` : ''}. A weight of 3 counts like one more key attribute.</p>
+    ${ew.map(([a, v], i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${FULL[a]}${ENGINE_CURVE[a] ? ` <small class="mut">${ENGINE_CURVE[a] > 1 ? 'pays off most at the top' : 'hurts most when low'}</small>` : ''}</span><div class="trk"><i style="width:${v / 4 * 100}%"></i></div><b>${v}</b></div>`).join('')}
+    <p class="src">Based on engine tests: ${srcLinks(ENGINE_SRC)}</p></div>`);
   $('#ro-toph').textContent = `Best players for ${r.name.toLowerCase()}`;
   $('#ro-top').innerHTML = top.length ? top.map((o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span><button class="lnk" data-p="${esc(o.p.name)}">${esc(o.p.name)}</button><small class="mut" style="display:block;font-size:13px">${esc(o.p.posStr || '')}${o.f < 1 ? ' · not in this position yet' : ''}</small></span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`).join('') : '<p class="note">No players with these attributes.</p>';
 }
@@ -1077,7 +1084,7 @@ document.addEventListener('click', async e => {
   if (t.closest('#sc-clear')) { ui.short[ui.scout] = []; saveUI(); renderScout(); return; }
   if (t.closest('#pl-cmp')) { S.cmp = [S.sel, ...S.cmp.filter(n => n && n !== S.sel)].slice(0, 3); go('compare'); return; }
   if (t.closest('#ro-reset')) { const r = RB[S.redit]; r.key = [...r.dk]; r.pref = [...r.dp]; delete edits()[r.id]; saveUI(); clearCache(); renderRoles(); return; }
-  if (t.closest('#ro-resetall')) { ui.edits[roleSetKey()] = {}; ui.kw = 3; ui.pw = 1; saveUI(); loadRoles(VER); renderRoles(); return; }
+  if (t.closest('#ro-resetall')) { ui.edits[roleSetKey()] = {}; ui.kw = 3; ui.pw = 1; ui.ew = 1; saveUI(); loadRoles(VER); renderRoles(); return; }
   if (t.closest('#paste-go')) { const v = $('#paste').value; if (v.trim()) ingest(v, 'Pasted text', 'pasted'); return; }
   if (t.closest('#cmp-copy')) { const ok = await copyText($('#cmp-report').innerText.replace(/Copy report\s*/, '').trim()); $('#cmp-copy-ok').textContent = ok ? 'Copied.' : 'Copy failed: select the text instead.'; return; }
   if (t.closest('#copy-cols')) { const ok = await copyText(viewText()); $('#copy-ok').textContent = ok ? 'Copied.' : 'Copy failed: select the list above instead.'; return; }
@@ -1113,7 +1120,7 @@ document.addEventListener('change', e => {
   else if (id === 'mx-nat') { S.mnat = t.checked; renderMatrix(); }
   else if (id === 'mx-ph') { S.mph = t.value; S.msort = null; renderMatrix(); }
   else if (id === 'ro-sel') { S.redit = t.value; renderRoles(); }
-  else if (id === 'ro-kw' || id === 'ro-pw') { const v = parseFloat(t.value); if (!isNaN(v) && v >= 0) { ui[id === 'ro-kw' ? 'kw' : 'pw'] = v; saveUI(); clearCache(); renderRoles(); } }
+  else if (id === 'ro-kw' || id === 'ro-pw' || id === 'ro-ew') { const v = parseFloat(t.value); if (!isNaN(v) && v >= 0) { ui[{'ro-kw': 'kw', 'ro-pw': 'pw', 'ro-ew': 'ew'}[id]] = v; saveUI(); clearCache(); renderRoles(); } }
   else if (id === 'file' && t.files[0]) { readFile(t.files[0]); t.value = ''; }
 });
 document.addEventListener('input', e => {
