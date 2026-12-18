@@ -20,7 +20,7 @@ It is plain HTML, CSS and JavaScript with no build step and no server. Exports a
 | FM26 | The [FM26 Player Export plugin](https://www.fmscout.com/a-fm26-player-csv-export.html) (BepInEx 6, Steam on Windows) writes a semicolon CSV. |
 | FM24, FM23 | Built in: select the list, press Ctrl+P, and save as Web Page (.html) or Text File (.rtf). |
 
-The Import tab shows the steps and the columns to put in your custom view for each game.
+The Import tab shows the steps and the columns to put in your custom view for each game. For FM26 it also offers a ready-made view to download ([views/fm26-squad-lab.fmf](views/fm26-squad-lab.fmf)) with the columns the app reads: in FM26, open the view menu on the Squad screen or a Player Search, choose Import View and pick the file.
 Football Manager 25 was cancelled, so there is no FM25 entry.
 
 ## Run it locally

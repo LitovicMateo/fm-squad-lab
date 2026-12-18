@@ -2,6 +2,8 @@
 
 Put ready-made Football Manager custom view files (`.fmf`) here, for example `fm24-squad-lab.fmf`.
 
+`fm26-squad-lab.fmf` is the FM26 view, built in the game from the column list on the Import tab and exported with Export View. The format is undocumented, so to change it, edit the view in FM26 and export it again rather than editing the file.
+
 Then point the matching game version at it in `js/versions.js`:
 
 ```js

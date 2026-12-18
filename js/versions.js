@@ -11,12 +11,12 @@ const VERSIONS = {
     rolesNote: 'FM26 gives every player an in-possession and an out-of-possession role, each with one list of key attributes. Key attributes come from community databases built from the game; roles marked "community list" had no game-derived source and are less certain.',
     steps: [
       'FM26 has no built-in export, so install the FM26 Player Export plugin (it needs BepInEx 6 and the Steam version on Windows).',
-      'Open your Squad screen or a Player Search and set up a view with the columns listed below.',
+      'Download the FM squad lab view below and import it on your Squad screen or a Player Search (or set up a view yourself with the columns listed below).',
       'Press Ctrl+P, or F9 to scroll through the whole list. Keep your hands off the mouse until it finishes.',
       'Find the player_export_….csv file under Documents\\Sports Interactive\\Football Manager 26 and drop it here.'
     ],
     link: ['FM26 Player Export plugin on FM Scout', 'https://www.fmscout.com/a-fm26-player-csv-export.html'],
-    view: null
+    view: 'views/fm26-squad-lab.fmf'
   },
   fm24: {
     name: 'Football Manager 2024',
