@@ -1,0 +1,57 @@
+# FM squad lab
+
+A squad analysis tool for Football Manager exports. Drop in a player export and get:
+
+- **Best XI**: the strongest lineup for a formation, shown on a pitch, with a depth chart and the weakest spots.
+- **Tactics** (FM26): pick the kind of football you want with tags (press high, sit deep, keep the ball, counter-attack and more). The app ranks ten playing styles by how well they match your picks and how well your squad fits them, then shows the mentality, team instructions in and out of possession, the in-possession and out-of-possession role for every slot, your best XI for it, the players who suit it, weak links and retraining ideas.
+- **Squad**: sortable table with each player's best role, age profile, contracts ending and thin positions.
+- **Player**: attribute radar, best roles in and out of possession, colour-coded attributes, traits worth training or training out, and which new positions he could realistically retrain for (age, room to grow, how close the position is).
+- **Role matrix**: every player against every role in an area of the pitch.
+- **Compare**: up to three players side by side.
+- **Development**: attribute changes between two exports of the same squad.
+- **Role editor**: change which attributes count for each role.
+
+It is plain HTML, CSS and JavaScript with no build step and no server. Exports are read in the browser and never uploaded; imports and settings are kept in the browser's local storage.
+
+## Supported games
+
+| Game | How to export |
+|------|---------------|
+| FM26 | The [FM26 Player Export plugin](https://www.fmscout.com/a-fm26-player-csv-export.html) (BepInEx 6, Steam on Windows) writes a semicolon CSV. |
+| FM24, FM23 | Built in: select the list, press Ctrl+P, and save as Web Page (.html) or Text File (.rtf). |
+
+The Import tab shows the steps and the columns to put in your custom view for each game.
+Football Manager 25 was cancelled, so there is no FM25 entry.
+
+## Run it locally
+
+Open `index.html` in a browser. That's it.
+
+## Put it on GitHub Pages
+
+1. Create a new repository on GitHub, for example `fm-squad-lab`.
+2. Upload the contents of this folder to it (drag the files into the repository page, or push with git).
+3. In the repository, go to **Settings → Pages**, set **Source** to **Deploy from a branch**, pick `main` and `/ (root)`, and save.
+4. After a minute the site is live at `https://<your-username>.github.io/fm-squad-lab/`.
+
+The empty `.nojekyll` file tells GitHub Pages to serve the files as they are.
+
+## Adding or changing things
+
+| To change | Edit |
+|-----------|------|
+| A game version, its export steps or its view file | `js/versions.js` |
+| Role definitions, or a new role set for a newer game | `js/roles.js` |
+| Playing styles, team instructions, trait and retraining advice, sources | `js/knowledge.js` |
+| Formations and attribute names | `js/data.js` |
+| How files are read | `js/parse.js` |
+| Screens and behaviour | `js/app.js` |
+| Look | `css/app.css` |
+
+To offer a ready-made custom view for download, put the `.fmf` file in `views/` and set `view` for that game in `js/versions.js` (see `views/README.md`).
+
+**About FM26 roles:** FM26 gives each player an in-possession and an out-of-possession role, with no duties and a single list of key attributes per role. The app has all 40 in-possession and 39 out-of-possession roles, taken from community databases built from the game. A slot's score is the average of its two roles. A few roles had no game-derived source and use community attribute lists; the Role editor marks them.
+
+**About the tactics knowledge:** `js/knowledge.js` was written in December 2026 from FM26 guides, forums, patch notes and community tests (FM Scout, Passion4FM, assman.ai, FM-Arena, Sports Interactive's own articles and bug tracker, Steam). It summarises them in our own words, gives a confidence level for each piece of advice, and links every source. Instruction labels follow the FM26 screens as closely as the sources agree, so check them in game. Football Manager 27 is out and keeps the same tactic model, but it relabels some instructions; it would need its own entry.
+
+Fan-made, not affiliated with Sports Interactive or SEGA.

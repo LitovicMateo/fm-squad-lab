@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM squad lab</title>
+<meta name="claude:search" content="A squad analysis and tactics tool for Football Manager player exports. Load an export and see role fit for in-possession and out-of-possession roles, a best XI on a pitch, player radars, comparisons and development between exports. Pick style tags to get ranked playing styles with team instructions, the players who suit them, trait advice and retraining ideas. Styled like a green pitch tactics board; similar to FM role calculators and tactic planners.">
+<meta name="description" content="Squad analysis for Football Manager exports: role suitability, best XI with depth chart, player radars, comparisons and development tracking. Works with FM23, FM24 and FM26.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="row">
+    <div>
+      <h1>FM squad lab</h1>
+      <p class="sub" id="note"></p>
+    </div>
+    <div class="pickers">
+      <label for="ds">Dataset<select id="ds"></select></label>
+      <label for="ver">Game<select id="ver"></select></label>
+    </div>
+  </div>
+  <nav class="tabs scroll" aria-label="Views">
+    <a href="#xi">Best XI</a>
+    <a href="#tactics">Tactics</a>
+    <a href="#squad">Squad</a>
+    <a href="#player">Player</a>
+    <a href="#matrix">Role matrix</a>
+    <a href="#compare">Compare</a>
+    <a href="#growth">Development</a>
+    <a href="#roles">Role editor</a>
+    <a href="#import">Import</a>
+  </nav>
+</header>
+
+<main>
+  <section id="v-xi" class="view">
+    <h2 id="xi-h"></h2>
+    <p class="weakline" id="xi-sub"></p>
+    <div class="ctl">
+      <label for="xi-f">Formation <select id="xi-f"></select></label>
+      <label class="chk" for="xi-fam"><input type="checkbox" id="xi-fam"> Penalise players out of position</label>
+      <button id="xi-reset">Reset roles</button>
+    </div>
+    <div class="xi">
+      <div class="pitch" id="pitch"></div>
+      <div>
+        <div class="insp card" id="xi-insp"></div>
+        <h3>Depth chart</h3>
+        <p class="note">Starters and the next two options from the rest of the squad. Click a row or a player on the pitch to change that slot's role.</p>
+        <div class="scroll"><table class="stack" id="xi-depth"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-squad" class="view">
+    <h2 id="sq-h"></h2>
+    <p class="weakline" id="sq-sub"></p>
+    <div class="panels">
+      <div class="card"><h3>Age profile</h3><div id="sq-age"></div></div>
+      <div class="card"><h3>Contracts ending</h3><div id="sq-con"></div></div>
+      <div class="card"><h3>Players per position</h3><div id="sq-dep" class="cols2"></div></div>
+    </div>
+    <div class="ctl">
+      <input type="search" id="sq-q" placeholder="Search name, position or nation" aria-label="Search players">
+      <label for="sq-grp">Show <select id="sq-grp"><option value="ALL">All players</option><option value="GK">Goalkeepers</option><option value="DEF">Defenders</option><option value="MID">Midfielders</option><option value="ATT">Attackers</option></select></label>
+    </div>
+    <p class="note">Untick a player to leave them out of the Best XI (injured, suspended or for sale).</p>
+    <div class="scroll"><table id="sq-t"></table></div>
+    <div id="sq-more"></div>
+  </section>
+
+  <section id="v-player" class="view">
+    <div class="ctl">
+      <label for="pl-sel">Player <select id="pl-sel"></select></label>
+      <button id="pl-cmp">Add to compare</button>
+      <label class="chk" for="pl-av"><input type="checkbox" id="pl-av"> Available for selection</label>
+    </div>
+    <div id="pl-body"></div>
+  </section>
+
+  <section id="v-matrix" class="view">
+    <h2>Who fits which role</h2>
+    <div class="ctl">
+      <label for="mx-g">Area <select id="mx-g"></select></label>
+      <label id="mx-phl" for="mx-ph">Phase <select id="mx-ph"><option value="ip">In possession</option><option value="oop">Out of possession</option></select></label>
+      <label class="chk" for="mx-nat"><input type="checkbox" id="mx-nat"> Only players who already play there</label>
+    </div>
+    <p class="note">Each cell is the role fit out of 100. The outlined cell is that player's best role in this area. Click a role to sort by it.</p>
+    <div class="scroll"><table class="mx" id="mx-t"></table></div>
+  </section>
+
+  <section id="v-compare" class="view">
+    <h2>Compare players</h2>
+    <div class="ctl">
+      <label for="cmp0"><span class="sw" style="background:var(--c1)"></span><select id="cmp0"></select></label>
+      <label for="cmp1"><span class="sw" style="background:var(--c2)"></span><select id="cmp1"></select></label>
+      <label for="cmp2"><span class="sw" style="background:var(--c3)"></span><select id="cmp2"></select></label>
+    </div>
+    <div id="cmp-body"></div>
+  </section>
+
+  <section id="v-growth" class="view">
+    <h2 id="gr-h">Development</h2>
+    <div class="ctl"><label for="gr-base">Compared with <select id="gr-base"></select></label></div>
+    <p class="note">Total change in attribute points since the earlier export, with the biggest moves listed under each player.</p>
+    <div id="gr-body"></div>
+  </section>
+
+  <section id="v-tactics" class="view">
+    <h2>Tactics</h2>
+    <p class="note">Pick the kind of football you want. Styles are ranked by how well they match your picks and how well your squad fits them. Advice is summarised from FM26 guides, forums and tests; each part links its sources.</p>
+    <div class="tagpick" id="tc-tags" role="group" aria-label="Kind of football"></div>
+    <div class="stylelist" id="tc-list"></div>
+    <div id="tc-body"></div>
+  </section>
+
+  <section id="v-roles" class="view">
+    <h2>Role editor</h2>
+    <div class="ctl">
+      <label for="ro-sel">Role <select id="ro-sel"></select></label>
+      <label for="ro-kw">Key weight <input type="number" id="ro-kw" min="0" max="10" step="0.5"></label>
+      <label for="ro-pw">Preferred weight <input type="number" id="ro-pw" min="0" max="10" step="0.5"></label>
+      <button id="ro-reset">Reset this role</button>
+      <button id="ro-resetall">Reset all roles</button>
+    </div>
+    <p class="note">Role fit is the weighted average of a role's key and preferred attributes, scaled to 100. Click an attribute to cycle it: not used, preferred, key. Every score updates straight away, and your changes are kept in this browser for each game's role set.</p>
+    <p class="note" id="ro-ver"></p>
+    <div class="grid2">
+      <div id="ro-body"></div>
+      <div class="card"><h3 id="ro-toph">Best players for this role</h3><div id="ro-top"></div></div>
+    </div>
+  </section>
+
+  <section id="v-import" class="view">
+    <h2>Bring in your squad</h2>
+    <div class="imp">
+      <div>
+        <p class="ctl"><label for="imp-ver">This export is from <select id="imp-ver"></select></label></p>
+        <label class="drop" id="drop" for="file">
+          <input type="file" id="file" accept=".csv,.txt,.tsv,.rtf,.html,.htm">
+          <b>Drop an export here</b>
+          <span class="mut">CSV, FM web page (.html) or FM text file (.rtf). Or click to choose a file.</span>
+        </label>
+        <label for="paste"><b>Or paste the text</b></label>
+        <textarea id="paste" rows="6" placeholder="Player;Position;Age;Acc;Agi;…"></textarea>
+        <p><button class="pri" id="paste-go">Load pasted text</button></p>
+        <div id="imp-msg"></div>
+      </div>
+      <div class="howto card" id="howto"></div>
+    </div>
+    <div class="card viewkit" id="viewkit"></div>
+    <h3 style="margin-top:28px">Datasets</h3>
+    <p class="note">Imports are kept in this browser so you can track development between exports. Export again later in the season and the Development view compares the two.</p>
+    <div id="imp-list"></div>
+  </section>
+</main>
+<footer>Fan-made tool, not affiliated with Sports Interactive or SEGA. Role scores weigh each role's key attributes and can be changed in the Role editor. Tactics, trait and retraining advice is summarised from community guides and tests, with links to each source.</footer>
+
+<script src="js/data.js"></script>
+<script src="js/roles.js"></script>
+<script src="js/versions.js"></script>
+<script src="js/parse.js"></script>
+<script src="js/knowledge.js"></script>
+<script src="js/sample.js"></script>
+<script src="js/app.js"></script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('#paste,#sq-q').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

@@ -1,0 +1,639 @@
+/* App state, scoring, views and events. Loaded last. */
+{
+/* ---------- state ---------- */
+const ui = Object.assign({formation: '4-2-3-1', slotRoles: {}, fam: true, kw: 3, pw: 1, out: [], edits: {}, impVer: DEFAULT_VERSION, tags: []}, store.get('ui', {}));
+const saveUI = () => store.set('ui', ui);
+const S = {tab: 'xi', sel: null, q: '', grp: 'ALL', sort: {k: 'fit', d: -1}, cmp: [], base: null, mgrp: 'MC', mnat: true, msort: null, redit: 'BPD', slot: null, all: false, arm: null,
+  snaps: [...sampleSnaps(), ...store.get('snaps', [])], cur: store.get('cur', 'sample-mid')};
+const saveSnaps = () => store.set('snaps', S.snaps.filter(s => !s.sample));
+let DATA = null, VER = DEFAULT_VERSION, ROLES = [], RB = {}, PHASED = false;
+const FC = new Map(), BC = new Map(), SQ = new Map();
+const clearCache = () => { FC.clear(); BC.clear(); };
+const isGKRole = r => r.pos.includes('GK');
+const roleSetKey = () => VERSIONS[VER].roleSet;
+
+function loadRoles(ver) {
+  VER = VERSIONS[ver] ? ver : DEFAULT_VERSION;
+  const set = roleSetKey(), ed = ui.edits[set] || {};
+  const words = s => s ? s.split(' ') : [];
+  ROLES = (ROLESETS[set] || ROLESETS.classic).map(([id, name, pos, key, pref, phase, conf]) => {
+    const r = {id, name, pos: words(pos), dk: words(key), dp: words(pref), phase: phase || null, low: conf === 'low', ab: phase === 'oop' ? id.slice(1) : id};
+    r.full = phase ? `${name} (${phase === 'ip' ? 'in possession' : 'out of possession'})` : name;
+    r.key = ed[id] ? [...ed[id].key] : [...r.dk];
+    r.pref = ed[id] ? [...ed[id].pref] : [...r.dp];
+    return r;
+  });
+  RB = Object.fromEntries(ROLES.map(r => [r.id, r]));
+  PHASED = ROLES.some(r => r.phase);
+  if (!RB[S.redit]) S.redit = ROLES[0].id;
+  clearCache();
+}
+/* Phases a slot has roles for: FM26 has in and out of possession, older games one role */
+const phases = () => PHASED ? ['ip', 'oop'] : [null];
+const PHASE_LABEL = {ip: 'In possession', oop: 'Out of possession'};
+const formKey = () => roleSetKey() + ':' + ui.formation;
+const defaultIds = (f, i) => PHASED ? (FORM_FM26[f]?.[i] || []) : [FORM[f][i][3]];
+/* Roles for each slot of the current formation: an array per slot, one role per phase */
+const slotRoles = () => FORM[ui.formation].map((s, i) => {
+  const ids = ui.slotRoles[formKey()]?.[i] || defaultIds(ui.formation, i);
+  return phases().map((ph, k) => {
+    const r = RB[ids[k]];
+    return r && r.phase === ph && r.pos.includes(s[0]) ? r : ROLES.find(x => x.phase === ph && x.pos.includes(s[0]));
+  });
+});
+const roleLabel = rs => rs.map(r => r.ab).join(' / ');
+const roleNames = rs => rs.map(r => r.name.toLowerCase()).join(' / ');
+const slotFit = (p, rs) => { const v = rs.map(r => fit(p, r) ?? 0); return v.reduce((a, b) => a + b, 0) / v.length; };
+
+/* ---------- scoring ---------- */
+function fit(p, r) {
+  const k = p.id + '|' + r.id;
+  if (FC.has(k)) return FC.get(k);
+  let s = 0, w = 0;
+  for (const a of r.key) { const v = p.a[a]; if (v != null) { s += v * ui.kw; w += ui.kw; } }
+  for (const a of r.pref) { const v = p.a[a]; if (v != null) { s += v * ui.pw; w += ui.pw; } }
+  const o = w ? s / w * 5 : null;
+  FC.set(k, o);
+  return o;
+}
+const roleFam = (p, r) => Math.max(...r.pos.map(c => fam(p, c)));
+/* Roles in positions the player already plays, best first. phase defaults to in possession for FM26. */
+const ofPhase = (r, phase) => r.phase === (phase === undefined ? phases()[0] : phase);
+function rolesFor(p, phase) {
+  const k = p.id + '|' + phase;
+  if (BC.has(k)) return BC.get(k);
+  let rs = ROLES.filter(r => ofPhase(r, phase) && isGKRole(r) === p.gk && (p.gk || !p.pos.size || r.pos.some(c => p.pos.has(c))));
+  if (!rs.length) rs = ROLES.filter(r => ofPhase(r, phase) && isGKRole(r) === p.gk);
+  const l = rs.map(r => ({r, v: fit(p, r)})).filter(o => o.v != null).sort((a, b) => b.v - a.v);
+  BC.set(k, l);
+  return l;
+}
+const allRoles = (p, phase) => ROLES.filter(r => ofPhase(r, phase) && isGKRole(r) === p.gk).map(r => ({r, v: fit(p, r)})).filter(o => o.v != null).sort((a, b) => b.v - a.v);
+const fc = v => v == null ? 'a0' : v >= 75 ? 'a4' : v >= 65 ? 'a3' : v >= 55 ? 'a2' : 'a1';
+const ac = v => v == null ? 'a0' : v >= 16 ? 'a4' : v >= 11 ? 'a3' : v >= 6 ? 'a2' : 'a1';
+const barW = v => Math.max(3, Math.min(100, (v - 30) / 60 * 100));
+const short = n => { const w = n.split(' '); return w.length > 1 ? w.slice(1).join(' ') : n; };
+const stars = v => v == null ? '–' : v > 5 ? String(v) : `${v} ★`;
+const available = () => DATA.players.filter(p => !ui.out.includes(p.name));
+const squadOf = s => { if (!SQ.has(s.id)) SQ.set(s.id, buildSquad(s.headers, s.rows)); return SQ.get(s.id); };
+
+function setData(id) {
+  const s = S.snaps.find(x => x.id === id) || S.snaps.find(x => x.id === 'sample-mid');
+  const d = squadOf(s);
+  if (d.error && s.id !== 'sample-mid') return setData('sample-mid');
+  S.cur = s.id; store.set('cur', s.id);
+  DATA = d;
+  loadRoles(s.ver || DEFAULT_VERSION);
+  if (!DATA.byName.has(S.sel)) S.sel = null;
+  S.cmp = S.cmp.filter(n => DATA.byName.has(n));
+  render();
+}
+
+/* ---------- best XI ---------- */
+/* Picks the best XI for slots f ([position, x, y, …]); roles[i] is the slot's roles (one per phase).
+   score(p, i) can replace the default "average role fit × position familiarity" for slot i. */
+function computeXI(f = FORM[ui.formation], roles = slotRoles(), score = null) {
+  const ps = available();
+  const base = (p, i) => slotFit(p, roles[i]) * (ui.fam ? fam(p, f[i][0]) : (f[i][0] === 'GK') === p.gk ? 1 : .3);
+  const SC = f.map((s, i) => ps.map(p => (score || base)(p, i)));
+  const n = f.length, m = ps.length, asg = new Array(n).fill(-1), used = new Set(), pairs = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) pairs.push([SC[i][j], i, j]);
+  pairs.sort((a, b) => b[0] - a[0]);
+  for (const [, i, j] of pairs) if (asg[i] < 0 && !used.has(j)) { asg[i] = j; used.add(j); }
+  // improve the greedy pick: swap two starters, or bring in a bench player, while the total rises
+  for (let it = 0, ch = true; ch && it < 60; it++) {
+    ch = false;
+    for (let i = 0; i < n; i++) for (let k = i + 1; k < n; k++) {
+      const a = asg[i], b = asg[k];
+      if (a < 0 || b < 0) continue;
+      if (SC[i][b] + SC[k][a] > SC[i][a] + SC[k][b] + 1e-6) { asg[i] = b; asg[k] = a; ch = true; }
+    }
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+      if (used.has(j)) continue;
+      if (asg[i] < 0 || SC[i][j] > SC[i][asg[i]] + 1e-6) { if (asg[i] >= 0) used.delete(asg[i]); asg[i] = j; used.add(j); ch = true; }
+    }
+  }
+  const slots = f.map((s, i) => {
+    const j = asg[i], p = j >= 0 ? ps[j] : null;
+    const rank = ps.map((q, jj) => ({p: q, s: SC[i][jj], start: used.has(jj) && jj !== j ? f[asg.indexOf(jj)][0] : null, me: jj === j})).sort((a, b) => b.s - a.s);
+    return {i, code: s[0], x: s[1], y: s[2], role: roles[i], p, s: p ? SC[i][j] : null, fam: p ? fam(p, s[0]) : 1, rank, back: rank.filter(o => !o.me && !o.start).slice(0, 2)};
+  });
+  const fl = slots.filter(s => s.p);
+  return {slots, avg: fl.length ? fl.reduce((a, s) => a + s.s, 0) / fl.length : 0};
+}
+const PITCH = '<svg viewBox="0 0 68 100" preserveAspectRatio="none" aria-hidden="true"><rect x="3" y="2" width="62" height="96"/><line x1="3" y1="50" x2="65" y2="50"/><circle cx="34" cy="50" r="8.5"/><rect x="16" y="2" width="36" height="15"/><rect x="25" y="2" width="18" height="5.5"/><rect x="16" y="83" width="36" height="15"/><rect x="25" y="92.5" width="18" height="5.5"/></svg>';
+
+/* Pitch with a player marker per slot; sel is the highlighted slot, weak a Set of slot indexes */
+function pitchHTML(xi, weak = new Set(), sel = -1, clickable = true) {
+  return PITCH + xi.slots.map(s => `<${clickable ? 'button' : 'div'} class="slot${weak.has(s.i) ? ' weak' : ''}${s.i === sel ? ' sel' : ''}" style="left:${s.x}%;top:${s.y}%"${clickable ? ` data-slot="${s.i}"` : ''} aria-label="${s.code} ${esc(s.role.map(r => r.name).join(' / '))}: ${esc(s.p?.name || 'empty')}">
+    <span class="dot ${fc(s.s)}">${s.p ? Math.round(s.s) : '–'}</span><span class="nm">${esc(s.p ? short(s.p.name) : 'Nobody')}</span><span class="rl${s.fam < 1 ? ' oop' : ''}">${roleLabel(s.role)}${s.fam < 1 ? ' · out of pos.' : ''}</span></${clickable ? 'button' : 'div'}>`).join('');
+}
+
+function renderXI() {
+  $('#xi-f').innerHTML = Object.keys(FORM).map(f => `<option${f === ui.formation ? ' selected' : ''}>${f}</option>`).join('');
+  $('#xi-fam').checked = ui.fam;
+  const xi = computeXI(), fl = xi.slots.filter(s => s.p);
+  const weak = [...fl].sort((a, b) => a.s - b.s).slice(0, 3), wk = new Set(weak.map(s => s.i));
+  if (S.slot == null || S.slot >= xi.slots.length) S.slot = weak[0]?.i ?? 0;
+  $('#xi-h').textContent = `Best XI in ${ui.formation}: average role fit ${Math.round(xi.avg)}`;
+  $('#xi-sub').innerHTML = weak.length ? 'Weakest spots: ' + weak.map(s => `<b>${s.code} ${esc(roleNames(s.role))}</b> (${Math.round(s.s)})`).join(', ') : '';
+  $('#pitch').innerHTML = pitchHTML(xi, wk, S.slot);
+  const sl = xi.slots[S.slot];
+  const sel = (r, k) => `<label for="xi-role-${k}">${PHASED ? PHASE_LABEL[r.phase] : 'Role'} <select id="xi-role-${k}">${ROLES.filter(x => x.phase === r.phase && x.pos.includes(sl.code)).map(x => `<option value="${x.id}"${x.id === r.id ? ' selected' : ''}>${esc(x.name)} (${x.ab})</option>`).join('')}</select></label>`;
+  $('#xi-insp').innerHTML = `<h3>${sl.code}: ${esc(sl.role.map(r => r.name).join(' / '))}</h3>
+    ${sl.role.map(sel).join('')}
+    <ol class="cand">${sl.rank.slice(0, 8).map(o => `<li><span><button class="lnk" data-p="${esc(o.p.name)}">${esc(o.p.name)}</button><small>${esc(o.p.posStr || '')}${o.me ? ' · picked here' : o.start ? ` · starting at ${o.start}` : ''}${fam(o.p, sl.code) < 1 ? ' · out of position' : ''}</small></span><div class="trk"><i style="width:${barW(o.s)}%"></i></div><span class="fit ${fc(o.s)}">${Math.round(o.s)}</span></li>`).join('')}</ol>`;
+  const cell = o => o ? `<button class="lnk" data-p="${esc(o.p.name)}">${esc(short(o.p.name))}</button> <span class="fit ${fc(o.s)}">${Math.round(o.s)}</span>` : '<span class="mut">–</span>';
+  $('#xi-depth').innerHTML = `<thead><tr><th>Slot</th><th>Starter</th><th>Option 2</th><th>Option 3</th></tr></thead><tbody>${xi.slots.map(s => `<tr data-slot="${s.i}"${s.i === S.slot ? ' class="selrow"' : ''}><td><b>${s.code}</b> <span class="mut">${roleLabel(s.role)}</span></td><td>${s.p ? cell({p: s.p, s: s.s}) : '–'}</td><td>${cell(s.back[0])}</td><td>${cell(s.back[1])}</td></tr>`).join('')}</tbody>`;
+}
+
+/* ---------- squad ---------- */
+const GRP = {GK: p => p.gk, DEF: p => !p.gk && ['DL','DC','DR','WBL','WBR'].some(c => p.pos.has(c)), MID: p => ['DM','ML','MC','MR'].some(c => p.pos.has(c)), ATT: p => ['AML','AMC','AMR','ST'].some(c => p.pos.has(c))};
+const posOrder = p => { const i = CODES.findIndex(c => c === 'GK' ? p.gk : p.pos.has(c)); return i < 0 ? 99 : i; };
+function bars(items, hot) {
+  const max = Math.max(1, ...items.map(i => i[1]));
+  return items.map(([l, n, t]) => `<div class="br${hot(l, n) ? ' hot' : ''}" title="${esc(t)}"><span>${esc(l)}</span><div class="trk"><i style="width:${n / max * 100}%"></i></div><b>${n}</b></div>`).join('');
+}
+function renderSquad() {
+  const P = DATA.players, mi = DATA.info.meta;
+  const ages = P.map(p => p.ageN).filter(a => a != null);
+  const bands = [['Under 21', a => a < 21], ['21 to 24', a => a >= 21 && a <= 24], ['25 to 28', a => a >= 25 && a <= 28], ['29 to 31', a => a >= 29 && a <= 31], ['32 and over', a => a >= 32]];
+  $('#sq-age').innerHTML = ages.length ? bars(bands.map(([l, f]) => { const ps = P.filter(p => p.ageN != null && f(p.ageN)); return [l, ps.length, ps.map(p => p.name).join(', ')]; }), () => false) : '<p class="note">No age column in this export.</p>';
+  const ys = {};
+  P.forEach(p => { if (p.expY) (ys[p.expY] ??= []).push(p.name); });
+  const yk = Object.keys(ys).sort();
+  $('#sq-con').innerHTML = yk.length ? bars(yk.map(y => [y, ys[y].length, ys[y].join(', ')]), l => l === yk[0]) : '<p class="note">No contract column in this export.</p>';
+  const dep = CODES.map(c => { const ps = P.filter(p => c === 'GK' ? p.gk : p.pos.has(c)); return [c, ps.length, ps.map(p => p.name).join(', ')]; });
+  $('#sq-dep').innerHTML = bars(dep, (l, n) => n <= 1);
+  const thin = dep.filter(d => d[1] <= 1).map(d => d[0]);
+  $('#sq-h').textContent = `${P.length} players` + (ages.length ? `, average age ${(ages.reduce((a, b) => a + b) / ages.length).toFixed(1)}` : '');
+  $('#sq-sub').innerHTML = (thin.length ? `Thin at <b>${thin.join(', ')}</b>: one natural player or none. ` : '') + (yk.length ? `<b>${ys[yk[0]].length}</b> contract${ys[yk[0]].length > 1 ? 's' : ''} end in ${yk[0]}.` : '');
+  $('#sq-q').value = S.q; $('#sq-grp').value = S.grp;
+  const q = S.q.trim().toLowerCase();
+  const L = P.filter(p => (!q || [p.name, p.posStr, p.nation, p.club].some(v => (v || '').toLowerCase().includes(q))) && (S.grp === 'ALL' || GRP[S.grp](p)));
+  const K = {name: p => p.name.toLowerCase(), pos: posOrder, age: p => p.ageN, fit: p => rolesFor(p)[0]?.v, ab: p => p.ab, pt: p => p.pt, value: p => p.valueN, wage: p => p.wageN, exp: p => p.expK};
+  const k = K[S.sort.k] || K.fit, d = S.sort.d;
+  L.sort((a, b) => { const x = k(a), y = k(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * d; });
+  const cols = [['', 'Avail.'], ['name', 'Player'], ['pos', 'Position'], ['age', 'Age'], ['fit', 'Best role'], ['', 'Also suits'], ['ab', 'Ability', 'ability'], ['pt', 'Potential', 'potential'], ['value', 'Value', 'value'], ['wage', 'Wage', 'wage'], ['exp', 'Expires', 'expires']].filter(c => !c[2] || mi.has(c[2]));
+  const shown = S.all ? L : L.slice(0, 300);
+  const cellOf = (c, p) => {
+    const rl = rolesFor(p);
+    switch (c) {
+      case 'Avail.': return `<input type="checkbox" data-out="${esc(p.name)}"${ui.out.includes(p.name) ? '' : ' checked'} aria-label="${esc(p.name)} available">`;
+      case 'Player': return `<button class="lnk" data-p="${esc(p.name)}">${esc(p.name)}</button>`;
+      case 'Position': return esc(p.posStr || '');
+      case 'Age': return esc(p.age || '');
+      case 'Best role': return rl[0] ? `<span class="fit ${fc(rl[0].v)}">${Math.round(rl[0].v)}</span> ${esc(rl[0].r.name)}` : '–';
+      case 'Also suits': {
+        const o2 = PHASED ? rolesFor(p, 'oop')[0] : null;
+        return `<span class="mut">${[...rl.slice(1, PHASED ? 2 : 3).map(o => `${o.r.ab} ${Math.round(o.v)}`), ...(o2 ? [`out of poss. ${o2.r.ab} ${Math.round(o2.v)}`] : [])].join(' · ')}</span>`;
+      }
+      case 'Ability': return stars(p.ab);
+      case 'Potential': return stars(p.pt);
+      case 'Value': return esc(p.value || '');
+      case 'Wage': return esc(p.wage || '');
+      case 'Expires': return esc(p.expires || '');
+    }
+  };
+  $('#sq-t').innerHTML = `<thead><tr>${cols.map(([k, l]) => `<th>${k ? `<button data-sort="${k}"${S.sort.k === k ? ` aria-sort="${d > 0 ? 'ascending' : 'descending'}"` : ''}>${l}${S.sort.k === k ? (d > 0 ? ' ▲' : ' ▼') : ''}</button>` : l}</th>`).join('')}</tr></thead><tbody>${shown.map(p => `<tr${ui.out.includes(p.name) ? ' class="off"' : ''}>${cols.map(c => `<td>${cellOf(c[1], p)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  $('#sq-more').innerHTML = L.length > shown.length ? `<p><button id="sq-all">Show all ${L.length} players</button></p>` : (L.length ? '' : '<p class="note">No players match.</p>');
+}
+
+/* ---------- radar ---------- */
+const OUT_AX = [['Defending',['Tck','Mar','Pos','Ant']],['Aerial',['Hea','Jum','Bra']],['Physical',['Str','Sta','Bal','Nat']],['Speed',['Acc','Pac','Agi']],['Passing',['Pas','Vis','Tec','Fir']],['Dribbling',['Dri','Fla','Agi','Fir']],['Attacking',['Fin','OtB','Cmp','Lon']],['Mentality',['Dec','Det','Tea','Wor','Cnt']]];
+const GK_AX = [['Shot stopping',['Ref','1v1','Han']],['Aerial',['Aer','Cmd','Jum']],['Distribution',['Kic','Thr','Pas']],['Sweeping',['TRO','Acc','Ant']],['Organising',['Com','Cmd','Lea']],['Mental',['Cmp','Cnt','Dec','Pos']]];
+const axv = (p, ks) => { const v = ks.map(k => p.a[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b) / v.length : 0; };
+function radar(ps, cols) {
+  const ax = ps.every(p => p.gk) ? GK_AX : OUT_AX, n = ax.length, W = 480, H = 320, cx = 240, cy = 160, R = 112;
+  const pt = (i, v) => { const t = -Math.PI / 2 + i * 2 * Math.PI / n; return [cx + Math.cos(t) * R * v / 20, cy + Math.sin(t) * R * v / 20]; };
+  const poly = f => ax.map((a, i) => pt(i, f(a)).map(x => x.toFixed(1)).join(',')).join(' ');
+  const one = ps.length === 1;
+  return `<svg class="radar" viewBox="0 0 ${W} ${H}" role="img" aria-label="Attribute radar">
+  ${[5, 10, 15, 20].map(r => `<polygon class="ring" points="${poly(() => r)}"/>`).join('')}
+  ${ax.map((a, i) => { const [x, y] = pt(i, 20); return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line)"/>`; }).join('')}
+  ${ps.map((p, k) => `<polygon class="poly" points="${poly(a => axv(p, a[1]))}" style="fill:${cols[k]};stroke:${cols[k]}"/>`).join('')}
+  ${ax.map((a, i) => { const [x, y] = pt(i, 23.5), an = x < cx - 8 ? 'end' : x > cx + 8 ? 'start' : 'middle'; return `<text x="${x.toFixed(1)}" y="${(y + 5).toFixed(1)}" text-anchor="${an}">${a[0]}${one ? `<tspan class="v"> ${axv(ps[0], a[1]).toFixed(1)}</tspan>` : ''}</text>`; }).join('')}
+  </svg>`;
+}
+
+/* ---------- player ---------- */
+function renderPlayer() {
+  const P = DATA.players;
+  if (!S.sel) S.sel = [...P].sort((a, b) => (rolesFor(b)[0]?.v ?? 0) - (rolesFor(a)[0]?.v ?? 0))[0]?.name;
+  $('#pl-sel').innerHTML = [...P].sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option value="${esc(p.name)}"${p.name === S.sel ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+  const p = DATA.byName.get(S.sel);
+  if (!p) { $('#pl-body').innerHTML = ''; return; }
+  $('#pl-av').checked = !ui.out.includes(p.name);
+  const rl = rolesFor(p), top = rl[0], nat = new Set(rl.map(o => o.r.id));
+  const ideas = p.pos.size && top && !KNOWLEDGE_VERSIONS.includes(VER) ? allRoles(p).filter(o => !nat.has(o.r.id) && o.v >= top.v - 3).slice(0, 3) : [];
+  const keys = new Set(top?.r.key || []);
+  const meta = [p.posStr, p.age && `${p.age} years old`, p.nation, p.club, p.foot && `${p.foot} foot`, p.personality, p.height].filter(Boolean);
+  const facts = [['Ability', p.ab != null && stars(p.ab)], ['Potential', p.pt != null && stars(p.pt)], ['Value', p.value], ['Wage', p.wage], ['Contract to', p.expires]].filter(f => f[1]);
+  const row = (o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span><b>${o.r.ab}</b> ${esc(o.r.name)}</span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`;
+  const oop = PHASED ? rolesFor(p, 'oop') : [];
+  const ex = Object.entries(p.x);
+  $('#pl-body').innerHTML = `<div class="ph"><div><h2>${esc(p.name)}</h2><p class="mut">${meta.map(esc).join(' · ')}</p></div>
+    <div class="facts">${facts.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div></div>
+    <div class="grid2"><div class="card">${radar([p], ['var(--c1)'])}</div>
+    <div class="card"><h3>${PHASED ? 'Best roles in possession' : 'Best roles'}</h3>${rl.slice(0, PHASED ? 5 : 8).map(row).join('')}
+    ${oop.length ? `<h3 style="margin-top:18px">Best roles out of possession</h3>${oop.slice(0, 4).map(row).join('')}` : ''}
+    ${ideas.length ? `<h3 style="margin-top:18px">Worth retraining for</h3><p class="note">Roles in positions they don't play yet, within 3 points of their best.</p>${ideas.map((o, i) => row(o, i + 1)).join('')}` : ''}</div></div>
+    ${adviceHTML(p, top?.r, oop[0]?.r)}
+    <div class="attrs">${groupsFor(p.gk).map(([g, L]) => `<div class="card"><h3>${g}</h3>${L.map(a => `<div class="at${keys.has(a) ? ' key' : ''}"><span>${FULL[a]}</span><b class="${ac(p.a[a])}">${r1(p.a[a])}</b></div>`).join('')}</div>`).join('')}</div>
+    ${top ? `<p class="note" style="margin-top:10px">Dot marks a key attribute for ${esc(top.r.name.toLowerCase())}.</p>` : ''}
+    ${ex.length ? `<div class="card" style="margin-top:16px"><h3>Other columns in the export</h3><dl class="x">${ex.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>` : ''}`;
+}
+
+/* ---------- trait and retraining advice ---------- */
+const srcLinks = ids => ids.filter(id => SOURCES[id]).map(id => `<a href="${esc(SOURCES[id][1])}" target="_blank" rel="noopener">${esc(SOURCES[id][0])}</a>`).join(' · ');
+const confTag = c => c ? `<span class="conf c-${c}">${c} confidence</span>` : '';
+/* Which flank a player plays, for traits that name a side */
+function sideOf(p, role) {
+  const L = ['DL', 'WBL', 'ML', 'AML'].some(c => p.pos.has(c)), R = ['DR', 'WBR', 'MR', 'AMR'].some(c => p.pos.has(c));
+  if (L !== R) return L ? 'Left' : 'Right';
+  const f = /left/i.test(p.foot || '') ? 'Left' : /right/i.test(p.foot || '') ? 'Right' : null;
+  if (!f) return null;
+  return role === 'IF' ? (f === 'Left' ? 'Right' : 'Left') : f; // inside forwards play on the side of their weaker foot
+}
+function fillTrait(t, p, role) {
+  const side = sideOf(p, role), foot = /left/i.test(p.foot || '') ? 'Left' : /right/i.test(p.foot || '') ? 'Right' : null;
+  if (t.includes('{side}') && !side) return t.replace('{side}', 'his side');
+  if (t.includes('{foot}') && !foot) return t.replace('{foot}', 'his stronger');
+  return t.replace('{side}', side).replace('{foot}', foot);
+}
+/* Traits from an export column such as "Player Traits", or null when there is none */
+function playerTraits(p) {
+  const k = Object.keys(p.x).find(h => /trait|preferred moves|ppm/i.test(h));
+  return k ? new Set(String(p.x[k]).split(/[,;|\n]+/).map(x => norm(x.trim())).filter(Boolean)) : null;
+}
+function traitAdvice(p, ip, oop) {
+  const good = [];
+  for (const r of [ip, oop].filter(Boolean)) {
+    const k = TRAITS_BY_ROLE[r.id];
+    if (!k) continue;
+    const ok = !k.need || Object.entries(k.need).every(([a, n]) => (p.a[a] ?? 0) >= n);
+    if (ok) for (const t of k.good) good.push({trait: fillTrait(t, p, r.id), why: `suits ${r.name.toLowerCase()}`, src: k.src, conf: k.conf});
+  }
+  if (!p.gk) for (const k of TRAITS_BY_ATTR) if (k.when(p)) good.push({trait: k.trait, why: k.why, src: k.src, conf: k.conf});
+  const avoid = TRAITS_AVOID.filter(k => k.when(p, ip));
+  return {good: good.filter((g, i) => good.findIndex(x => x.trait === g.trait) === i), avoid};
+}
+/* Rough distance between positions: 1 neighbouring, 2 one step further, 3 far */
+function posDistance(a, b) {
+  if (a === b) return 0;
+  if (NEAR[a]?.includes(b)) return 1;
+  if (NEAR[a]?.some(c => NEAR[c]?.includes(b))) return 2;
+  return 3;
+}
+const PRO = /professional|perfectionist|model citizen|driven|determined|resolute/i;
+function retrainOptions(p, top) {
+  if (p.gk || !p.pos.size || !top) return [];
+  const out = [];
+  for (const code of CODES) {
+    if (code === 'GK' || p.pos.has(code)) continue;
+    const best = ROLES.filter(r => ofPhase(r) && r.pos.includes(code)).map(r => ({r, v: fit(p, r)})).filter(o => o.v != null).sort((a, b) => b.v - a.v)[0];
+    if (!best || best.v < top.v - 4) continue;
+    const dist = Math.min(...[...p.pos].map(c => posDistance(c, code)));
+    let score = 0;
+    const pros = [], cons = [];
+    if (dist === 1) { score += 1; pros.push('next to a position he plays'); }
+    else if (dist === 3) { score -= 2; cons.push('far from his current positions'); }
+    if (p.ageN != null) {
+      if (p.ageN <= 19) { score += 2; pros.push(`${p.ageN} years old`); }
+      else if (p.ageN <= 21) { score += 1; pros.push(`${p.ageN} years old`); }
+      else if (p.ageN > 25) { score -= 2; cons.push(`${p.ageN} years old, so slow to learn`); }
+    }
+    if (p.pt != null && p.ab != null) {
+      if (p.pt - p.ab >= 1) { score += 1; pros.push('room to grow'); }
+      else if (p.pt <= p.ab) { score -= 1; cons.push('at his potential, may barely learn it'); }
+    }
+    if (PRO.test(p.personality || '') || p.a.Det >= 15) { score += 1; pros.push('professional attitude'); }
+    if (best.v >= top.v) pros.push('fits a role there as well as his current best');
+    out.push({code, best, score, pros, cons, verdict: score >= 2 ? 'Good bet' : score >= 0 ? 'Possible' : 'Unlikely'});
+  }
+  return out.sort((a, b) => b.score - a.score || b.best.v - a.best.v).slice(0, 3);
+}
+function adviceHTML(p, ip, oop) {
+  if (!KNOWLEDGE_VERSIONS.includes(VER)) return '';
+  const t = traitAdvice(p, ip, oop), rt = retrainOptions(p, ip ? {r: ip, v: fit(p, ip)} : null);
+  const has = playerTraits(p), hasT = x => has && has.has(norm(x.trait));
+  const li = (x, bad) => `<li><b>${esc(x.trait)}</b>${hasT(x) ? ` <span class="conf ${bad ? 'c-low' : 'c-high'}">${bad ? 'he has this' : 'already has it'}</span>` : ''} <span class="mut">${esc(x.why)}</span> ${confTag(x.conf)}</li>`;
+  const avoid = has ? t.avoid.filter(hasT) : t.avoid;
+  return `<div class="grid2" style="margin-top:16px">
+    <div class="card"><h3>Traits to train</h3>${t.good.length ? `<ul class="adv">${t.good.map(li).join('')}</ul>` : '<p class="note">No specific suggestions for his best roles.</p>'}
+      <h3 style="margin-top:16px">${has ? 'Traits to train out' : 'Traits to avoid'}</h3>${has && !avoid.length ? '<p class="note">None of his traits are on the usual list of harmful ones.</p>' : `<ul class="adv">${avoid.map(x => li(x, true)).join('')}</ul>`}${has ? '' : '<p class="note">Add a traits column to your export to see which of these he actually has.</p>'}
+      <details><summary>How trait training works</summary><ul>${TRAIT_NOTES.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>
+      <p class="src">Sources: ${srcLinks([...new Set([...t.good, ...t.avoid].flatMap(x => x.src))])}</p></div>
+    <div class="card"><h3>Retraining options</h3>${rt.length ? rt.map(o => `<div class="rt"><div class="rr"><span><b>${o.code}</b> ${esc(o.best.r.name)} <span class="verdict v-${o.verdict[0]}">${o.verdict}</span></span><div class="trk"><i style="width:${barW(o.best.v)}%"></i></div><b>${Math.round(o.best.v)}</b></div>
+      <p class="note">${[...o.pros.map(x => '+ ' + x), ...o.cons.map(x => '− ' + x)].map(esc).join(' · ')}</p></div>`).join('') : '<p class="note">No other position where his attributes fit a role nearly as well as his current best.</p>'}
+      <details><summary>What makes a retrain work</summary><ul>${RETRAIN.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>
+      <p class="src">Sources: ${srcLinks(RETRAIN.src)}</p></div></div>`;
+}
+
+/* ---------- tactics ---------- */
+const TAGN = Object.fromEntries(STYLE_TAGS);
+const styleRoles = st => st.slots.map(ids => ids.map(id => RB[id]).filter(Boolean));
+/* Average of the side's weighted attributes, on the same 0-100 scale as role fit */
+function attrScore(ps, w) {
+  let s = 0, n = 0;
+  for (const p of ps) for (const [a, k] of Object.entries(w)) if (p.a[a] != null) { s += p.a[a] * k; n += k; }
+  return n ? s / n * 5 : null;
+}
+function styleEval(st) {
+  const xi = computeXI(FORM[st.form], styleRoles(st));
+  const out = xi.slots.filter(s => s.p && !s.p.gk).map(s => s.p), att = attrScore(out, st.attrs);
+  const squad = att == null ? xi.avg : xi.avg * .7 + att * .3;
+  const hit = ui.tags.length ? st.tags.filter(t => ui.tags.includes(t)).length : 0;
+  const match = ui.tags.length ? hit / ui.tags.length * 100 : null;
+  return {st, xi, att, squad, hit, rank: match == null ? squad : match * .6 + squad * .4};
+}
+function styleFans(st, xi) {
+  const roles = styleRoles(st), f = FORM[st.form], inXI = new Set(xi.slots.map(s => s.p?.name));
+  return available().filter(p => !p.gk).map(p => {
+    const best = roles.map((rs, i) => ({i, v: slotFit(p, rs), nat: fam(p, f[i][0]) >= 1})).filter(o => (f[o.i][0] === 'GK') === p.gk).sort((a, b) => b.v - a.v)[0];
+    if (!best) return null;
+    const att = p.gk ? null : attrScore([p], st.attrs), v = att == null ? best.v : best.v * .7 + att * .3;
+    return {p, v, best, inXI: inXI.has(p.name)};
+  }).filter(Boolean).sort((a, b) => b.v - a.v);
+}
+function weakLinks(st, xi) {
+  const f = FORM[st.form], roles = styleRoles(st);
+  return [...xi.slots].filter(s => s.p).sort((a, b) => a.s - b.s).slice(0, 3).map(s => {
+    const rs = roles[s.i];
+    const retrain = available().filter(p => p.gk === (s.code === 'GK') && fam(p, s.code) < 1 && p.name !== s.p.name)
+      .map(p => ({p, v: slotFit(p, rs)})).filter(o => o.v >= s.s + 5 && (o.p.ageN == null || o.p.ageN <= 24)).sort((a, b) => b.v - a.v).slice(0, 2);
+    const keys = [...new Set(rs.flatMap(r => r.key))].sort((a, b) => (s.p.a[a] ?? 0) - (s.p.a[b] ?? 0)).slice(0, 4);
+    return {s, rs, retrain, keys};
+  });
+}
+const instrList = L => `<dl class="instr">${L.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
+function renderTactics() {
+  const on = KNOWLEDGE_VERSIONS.includes(VER) && PHASED;
+  $('#tc-tags').innerHTML = STYLE_TAGS.map(([k, l]) => `<button class="chip" data-tag="${k}" aria-pressed="${ui.tags.includes(k)}">${esc(l)}</button>`).join('');
+  if (!on) {
+    $('#tc-list').innerHTML = '';
+    $('#tc-body').innerHTML = `<p class="note">Tactics advice is written for ${esc(KNOWLEDGE_VERSIONS.map(v => VERSIONS[v].short).join(', '))} roles and instructions. Set Game to ${esc(VERSIONS[KNOWLEDGE_VERSIONS[0]].short)} at the top to use it.</p>`;
+    return;
+  }
+  const ev = STYLES.map(styleEval).sort((a, b) => b.rank - a.rank);
+  if (!ev.some(e => e.st.id === S.style)) S.style = ev[0].st.id;
+  $('#tc-list').innerHTML = ev.map((e, i) => `<button class="style${e.st.id === S.style ? ' sel' : ''}" data-style="${e.st.id}" aria-pressed="${e.st.id === S.style}">
+    <span class="sn">${i + 1}. ${esc(e.st.name)}</span>
+    <span class="sm">${ui.tags.length ? `${e.hit} of ${ui.tags.length} tags · ` : ''}squad fit <b class="fit ${fc(e.squad)}">${Math.round(e.squad)}</b></span></button>`).join('');
+  const e = ev.find(x => x.st.id === S.style), st = e.st, xi = e.xi;
+  const fans = styleFans(st, xi), weak = weakLinks(st, xi), wk = new Set(weak.map(w => w.s.i));
+  const fanRow = (o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span><button class="lnk" data-p="${esc(o.p.name)}">${esc(o.p.name)}</button> <small class="mut">${FORM[st.form][o.best.i][0]} ${roleLabel(styleRoles(st)[o.best.i])}${o.best.nat ? '' : ' · new position'}${o.inXI ? '' : ' · not in XI'}</small></span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`;
+  $('#tc-body').innerHTML = `<div class="ph"><div><h2>${esc(st.name)} ${confTag(st.conf)}</h2><p>${esc(st.summary)}</p>
+      <p class="mut">${st.tags.map(t => esc(TAGN[t])).join(' · ')}</p></div>
+      <div class="facts"><div><span>Mentality</span><b>${esc(st.mentality)}</b></div><div><span>In possession</span><b>${st.form}</b></div><div><span>Out of possession</span><b>${esc(st.oop)}</b></div><div><span>Squad fit</span><b>${Math.round(e.squad)}</b></div></div></div>
+    <div class="grid2">
+      <div><div class="pitch">${pitchHTML(xi, wk, -1, false)}</div>
+        <p class="note" style="text-align:center">Best XI for this setup: role fit ${Math.round(xi.avg)}${e.att != null ? `, style attributes ${Math.round(e.att)}` : ''}. Red marks the weakest spots.</p>
+        <p style="text-align:center"><button class="pri" data-usestyle="${st.id}">Use these roles in Best XI</button></p></div>
+      <div class="card"><h3>Team instructions in possession</h3>${instrList(st.ip)}
+        <h3 style="margin-top:16px">Out of possession</h3>${instrList(st.oopI)}
+        <h3 style="margin-top:16px">Watch out for</h3><ul>${st.cautions.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
+        <p class="note">Settings left out stay on Standard. Labels follow the FM26 screens as closely as the sources agree; check them in game.</p></div>
+    </div>
+    <div class="grid2" style="margin-top:16px">
+      <div class="card"><h3>Outfield players who suit it best</h3><p class="note">Best role fit in this setup, blended with the attributes the style leans on (${Object.keys(st.attrs).map(a => FULL[a].toLowerCase()).join(', ')}).</p>${fans.slice(0, 10).map(fanRow).join('')}</div>
+      <div class="card"><h3>Weak links</h3>${weak.map(w => `<div class="wl"><p><b>${w.s.code} ${esc(roleNames(w.rs))}</b>: ${esc(w.s.p.name)} <span class="fit ${fc(w.s.s)}">${Math.round(w.s.s)}</span></p>
+        <p class="note">His weakest key attributes for it: ${w.keys.map(a => `${FULL[a]} ${r1(w.s.p.a[a])}`).join(', ')}.</p>
+        ${w.retrain.length ? `<p class="note">Retraining idea: ${w.retrain.map(o => `<button class="lnk" data-p="${esc(o.p.name)}">${esc(o.p.name)}</button> (${Math.round(o.v)}${o.p.ageN ? `, ${o.p.ageN}` : ''})`).join(', ')} would fit better once he learns ${w.s.code}.</p>` : ''}</div>`).join('')}</div>
+    </div>
+    <details class="card" style="margin-top:16px"><summary>Rules of thumb for FM26 tactics</summary><ul class="adv">${TACTIC_RULES.map(r => `<li>${esc(r.t)} ${confTag(r.conf)}</li>`).join('')}</ul>
+      <p class="src">Sources: ${srcLinks([...new Set(TACTIC_RULES.flatMap(r => r.src))])}</p></details>
+    <p class="src">Sources for this style: ${srcLinks(st.src)}</p>`;
+}
+
+/* ---------- role matrix ---------- */
+const MXG = {GK: ['Goalkeepers', ['GK']], DC: ['Centre-backs', ['DC']], FB: ['Full-backs and wing-backs', ['DL','DR','WBL','WBR']], DM: ['Defensive midfield', ['DM']], MC: ['Central midfield', ['MC']], WIDE: ['Wide players', ['ML','MR','AML','AMR']], AMC: ['Attacking midfield', ['AMC']], ST: ['Strikers', ['ST']]};
+function renderMatrix() {
+  $('#mx-g').innerHTML = Object.entries(MXG).map(([k, [l]]) => `<option value="${k}"${k === S.mgrp ? ' selected' : ''}>${l}</option>`).join('');
+  $('#mx-nat').checked = S.mnat;
+  $('#mx-phl').hidden = !PHASED;
+  if (PHASED && !['ip', 'oop'].includes(S.mph)) S.mph = 'ip';
+  $('#mx-ph').value = S.mph || 'ip';
+  const codes = MXG[S.mgrp][1], gk = S.mgrp === 'GK', rs = ROLES.filter(r => r.pos.some(c => codes.includes(c)) && (!PHASED || r.phase === S.mph));
+  if (!rs.some(r => r.id === S.msort)) S.msort = null;
+  let L = DATA.players.filter(p => p.gk === gk && (!S.mnat || gk || codes.some(c => p.pos.has(c))));
+  const mx = p => Math.max(...rs.map(r => fit(p, r) ?? 0));
+  L.sort((a, b) => S.msort ? (fit(b, RB[S.msort]) ?? 0) - (fit(a, RB[S.msort]) ?? 0) : mx(b) - mx(a));
+  const cut = L.length > 150;
+  L = L.slice(0, 150);
+  $('#mx-t').innerHTML = `<thead><tr><th>Player</th><th>Position</th>${rs.map(r => `<th class="c"><button data-mxs="${r.id}" title="${esc(r.name)}"${S.msort === r.id ? ' aria-sort="descending"' : ''}>${r.ab}${S.msort === r.id ? ' ▼' : ''}</button></th>`).join('')}</tr></thead><tbody>${L.length ? L.map(p => { const m = mx(p); return `<tr><td><button class="lnk" data-p="${esc(p.name)}">${esc(p.name)}</button></td><td class="mut">${esc(p.posStr || '')}</td>${rs.map(r => { const v = fit(p, r); return `<td class="c"><span class="fit ${fc(v)}${v != null && v === m ? ' top' : ''}">${r1(v)}</span></td>`; }).join('')}</tr>`; }).join('') : `<tr><td colspan="${rs.length + 2}" class="mut">No players play here. Untick the box above to see everyone.</td></tr>`}</tbody>` + (cut ? '<caption class="note" style="caption-side:bottom;text-align:left;padding-top:8px">Showing the top 150.</caption>' : '');
+}
+
+/* ---------- compare ---------- */
+const CC = ['var(--c1)', 'var(--c2)', 'var(--c3)'];
+function renderCompare() {
+  const P = DATA.players;
+  if (!S.cmp.filter(Boolean).length) { const mc = P.filter(p => p.pos.has('MC')); S.cmp = (mc.length >= 2 ? mc : P).slice(0, 2).map(p => p.name); }
+  const list = [...P].sort((a, b) => a.name.localeCompare(b.name));
+  [0, 1, 2].forEach(i => { $('#cmp' + i).innerHTML = `<option value="">${i < 2 ? 'Pick a player' : 'Optional third player'}</option>` + list.map(p => `<option value="${esc(p.name)}"${S.cmp[i] === p.name ? ' selected' : ''}>${esc(p.name)}</option>`).join(''); });
+  const sl = [0, 1, 2].map(i => DATA.byName.get(S.cmp[i])).map((p, i) => p && {p, c: CC[i]}).filter(Boolean);
+  if (sl.length < 2) { $('#cmp-body').innerHTML = '<p class="note">Pick at least two players.</p>'; return; }
+  const ps = sl.map(o => o.p), gk = ps.every(p => p.gk);
+  const rids = [...new Set(ps.flatMap(p => rolesFor(p).slice(0, 3).map(o => o.r.id)))].map(id => RB[id]);
+  const head = `<thead><tr><th></th>${sl.map(o => `<th><span class="sw" style="background:${o.c}"></span> ${esc(short(o.p.name))}</th>`).join('')}</tr></thead>`;
+  const rowOf = (label, vals, cls) => { const mx = Math.max(...vals.map(v => v ?? -1)); return `<tr><td>${label}</td>${vals.map(v => `<td><span class="fit ${cls(v)}${vals.filter(x => x === mx).length < vals.length && v === mx ? ' top' : ''}">${r1(v)}</span></td>`).join('')}</tr>`; };
+  $('#cmp-body').innerHTML = `<div class="grid2"><div class="card">${radar(ps, sl.map(o => o.c))}</div>
+    <div class="card"><h3>Role fit</h3><div class="scroll"><table>${head}<tbody>${rids.map(r => rowOf(`${r.ab} <span class="mut">${esc(r.name)}</span>`, ps.map(p => fit(p, r)), fc)).join('')}</tbody></table></div>
+    <p class="note" style="margin-top:10px">Each player's top three roles. Outline marks the best.</p></div></div>
+    <div class="attrs">${groupsFor(gk).map(([g, L]) => `<div class="card"><h3>${g}</h3><div class="scroll"><table>${head}<tbody>${L.map(a => rowOf(FULL[a], ps.map(p => p.a[a]), ac)).join('')}</tbody></table></div></div>`).join('')}</div>`;
+}
+
+/* ---------- development ---------- */
+function renderGrowth() {
+  const others = S.snaps.filter(s => s.id !== S.cur);
+  if (!others.length) { $('#gr-base').innerHTML = ''; $('#gr-h').textContent = 'Development'; $('#gr-body').innerHTML = '<p class="note">Import a second export later in the season to see who is improving.</p>'; return; }
+  if (!others.some(s => s.id === S.base)) S.base = (S.cur === 'sample-mid' && others.find(s => s.id === 'sample-pre')) ? 'sample-pre' : others[others.length - 1].id;
+  $('#gr-base').innerHTML = others.map(s => `<option value="${esc(s.id)}"${s.id === S.base ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+  const B = squadOf(S.snaps.find(s => s.id === S.base));
+  if (B.error) { $('#gr-body').innerHTML = `<p class="note">${esc(B.error)}</p>`; return; }
+  const rows = DATA.players.map(p => {
+    const q = B.byName.get(p.name);
+    if (!q) return null;
+    const ks = new Set(p.gk ? [...GKG, ...MENT, ...PHYS] : OUT), ch = [];
+    let d = 0;
+    for (const k of ks) { const a = p.a[k], b = q.a[k]; if (a != null && b != null && a !== b) { ch.push([k, a - b]); d += a - b; } }
+    ch.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
+    return {p, d: Math.round(d * 10) / 10, ch};
+  }).filter(Boolean).sort((a, b) => b.d - a.d);
+  const nw = DATA.players.filter(p => !B.byName.has(p.name)), gone = B.players.filter(q => !DATA.byName.has(q.name));
+  const t = rows[0];
+  $('#gr-h').textContent = t && t.d > 0 ? `${t.p.name} has improved most: +${t.d} attribute points` : 'No attribute gains between these exports';
+  const max = Math.max(1, ...rows.map(r => Math.abs(r.d)));
+  $('#gr-body').innerHTML = rows.map(r => `<div class="gr"><span><button class="lnk" data-p="${esc(r.p.name)}">${esc(r.p.name)}</button> <span class="mut">${esc(r.p.posStr || '')}${r.p.age ? ` · ${esc(r.p.age)}` : ''}</span></span><div class="ctr"><i class="${r.d >= 0 ? 'up' : 'dn'}" style="width:${Math.abs(r.d) / max * 50}%"></i></div><b>${r.d > 0 ? '+' : ''}${r.d}</b>
+    <div class="chips">${r.ch.slice(0, 7).map(([k, v]) => `<span class="${v > 0 ? 'up' : 'dn'}" title="${FULL[k]}">${v > 0 ? '+' : ''}${v} ${lab(k)}</span>`).join('')}</div></div>`).join('') +
+    (nw.length ? `<p style="margin-top:16px"><b>New since then:</b> ${nw.map(p => esc(p.name)).join(', ')}</p>` : '') +
+    (gone.length ? `<p><b>No longer in the squad:</b> ${gone.map(p => esc(p.name)).join(', ')}</p>` : '');
+}
+
+/* ---------- role editor ---------- */
+const RGRP = [['Goalkeepers', ['GK']], ['Centre-backs', ['DC']], ['Full-backs and wing-backs', ['DL','WBL']], ['Defensive midfield', ['DM']], ['Central midfield', ['MC']], ['Wide', ['ML','AML']], ['Attacking midfield', ['AMC']], ['Strikers', ['ST']]];
+const edits = () => (ui.edits[roleSetKey()] ??= {});
+function renderRoles() {
+  const seen = new Set(), ed = edits();
+  $('#ro-sel').innerHTML = RGRP.map(([l, cs]) => {
+    const rs = ROLES.filter(r => !seen.has(r.id) && r.pos.some(c => cs.includes(c)));
+    rs.forEach(r => seen.add(r.id));
+    return rs.length ? `<optgroup label="${l}">${rs.map(r => `<option value="${r.id}"${r.id === S.redit ? ' selected' : ''}>${esc(r.full)} (${r.ab})${ed[r.id] ? ' · edited' : ''}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  $('#ro-kw').value = ui.kw; $('#ro-pw').value = ui.pw;
+  $('#ro-ver').textContent = VERSIONS[VER].rolesNote || `Roles for ${VERSIONS[VER].short}.`;
+  const r = RB[S.redit], gk = isGKRole(r);
+  $('#ro-body').innerHTML = `<p class="note">${esc(r.full)} plays at ${r.pos.join(', ')}. ${PHASED && !r.pref.length ? `${r.key.length} key attributes` : `${r.key.length} key and ${r.pref.length} preferred attributes`}${ed[r.id] ? ', edited by you' : ''}.${r.low ? ' <span class="conf c-low">community list</span> No game-derived source was found for this role, so these attributes are less certain.' : ''}</p><div class="attrs" style="margin-top:0">${groupsFor(gk).map(([g, L]) => `<div class="card"><h3>${g}</h3>${L.map(a => { const s = r.key.includes(a) ? 2 : r.pref.includes(a) ? 1 : 0; return `<button class="ab s${s}" data-cyc="${a}" aria-label="${FULL[a]}: ${['not used', 'preferred', 'key'][s]}"><span>${FULL[a]}</span><em>${['', 'Preferred', 'Key'][s]}</em></button>`; }).join('')}</div>`).join('')}</div>`;
+  const top = DATA.players.filter(p => p.gk === gk).map(p => ({p, v: fit(p, r), f: roleFam(p, r)})).filter(o => o.v != null).sort((a, b) => b.v - a.v).slice(0, 12);
+  $('#ro-toph').textContent = `Best players for ${r.name.toLowerCase()}`;
+  $('#ro-top').innerHTML = top.length ? top.map((o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span><button class="lnk" data-p="${esc(o.p.name)}">${esc(o.p.name)}</button><small class="mut" style="display:block;font-size:13px">${esc(o.p.posStr || '')}${o.f < 1 ? ' · not in this position yet' : ''}</small></span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`).join('') : '<p class="note">No players with these attributes.</p>';
+}
+
+/* ---------- import ---------- */
+const verOptions = sel => Object.entries(VERSIONS).map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${esc(v.name)}</option>`).join('');
+const viewText = () => VIEW_COLUMNS.map(([g, cs]) => `${g}: ${cs.join(', ')}`).join('\n');
+function renderImport() {
+  const v = VERSIONS[ui.impVer] || VERSIONS[DEFAULT_VERSION];
+  $('#imp-ver').innerHTML = verOptions(ui.impVer);
+  $('#howto').innerHTML = `<h3>Getting an export out of ${esc(v.short)}</h3><ol>${v.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` +
+    (v.link ? `<p><a href="${esc(v.link[1])}" target="_blank" rel="noopener">${esc(v.link[0])}</a></p>` : '') +
+    '<p class="note">Files are read in your browser and never uploaded. Attribute ranges from partial scouting such as 12-15 are read as their middle value.</p>';
+  $('#viewkit').innerHTML = `<h3>The custom view</h3>` +
+    (v.view ? `<p><a class="btn pri" href="${esc(v.view)}" download>Download the ${esc(v.short)} view</a></p><p class="note">In ${esc(v.short)}, open the view menu on your Squad screen and choose Import View, then pick the downloaded file.</p>` :
+      `<p class="note">No ready-made ${esc(v.short)} view file yet. Add these columns to a custom view yourself; you only need to do it once.</p>`) +
+    `<div class="vcols">${VIEW_COLUMNS.map(([g, cs]) => `<div><b>${esc(g)}</b><p>${cs.map(esc).join(', ')}</p></div>`).join('')}</div>
+    <p><button id="copy-cols">Copy column list</button> <span id="copy-ok" class="note" role="status"></span></p>`;
+  $('#imp-list').innerHTML = S.snaps.map(s => {
+    const d = squadOf(s);
+    return `<div class="ds"><span><b>${esc(s.label)}</b> <span class="mut">${esc(VERSIONS[s.ver]?.short || '')} · ${d.error ? 'could not be read' : `${d.players.length} players · ${d.info.attrs.size} attributes`}${s.id === S.cur ? ' · showing now' : ''}</span></span><span>${s.id !== S.cur ? `<button data-ds="${esc(s.id)}">Show</button> ` : ''}${s.sample ? '' : `<button data-del="${esc(s.id)}">${S.arm === s.id ? 'Confirm delete' : 'Delete'}</button>`}</span></div>`;
+  }).join('');
+}
+const msg = (ok, html) => { $('#imp-msg').innerHTML = `<div class="msg ${ok ? 'ok' : 'err'}">${html}</div>`; };
+function ingest(txt, name, enc) {
+  const t = parseAny(txt);
+  if (t.error) { msg(false, esc(t.error)); return; }
+  if (!t.headers.length) { msg(false, 'Nothing to read in that file. It needs a header row and one row per player.'); return; }
+  const sq = buildSquad(t.headers, t.rows);
+  if (sq.error) { msg(false, esc(sq.error) + `<br><span class="note">Headings found: ${esc(t.headers.slice(0, 14).join(', '))}${t.headers.length > 14 ? '…' : ''}</span>`); return; }
+  const label = `${name} · ${new Date().toLocaleDateString(undefined, {day: 'numeric', month: 'short', year: 'numeric'})}`;
+  const snap = {id: 'u' + Date.now(), label, ver: ui.impVer, headers: t.headers, rows: t.rows};
+  S.snaps.push(snap);
+  const kept = saveSnaps();
+  const miss = (sq.players.some(p => !p.gk) ? OUT : GKG).filter(a => !sq.info.attrs.has(a));
+  const garbled = t.rows.slice(0, 50).some(r => r.some(c => c.includes('Ã') || c.includes('Â') || c.includes(BAD_CHAR)));
+  msg(true, `Read <b>${sq.players.length} players</b> and <b>${sq.info.attrs.size}</b> attributes (${esc(t.kind)}, ${esc(enc)}).` +
+    (miss.length ? `<br>Missing attributes: ${miss.map(lab).join(', ')}. Role scores use the attributes that are there; add the rest to your FM view for full accuracy.` : '') +
+    (sq.info.extra.length ? `<br>Other columns kept on player pages: ${esc(sq.info.extra.join(', '))}.` : '') +
+    (garbled ? '<br>Some names look garbled. If so, open the file in a text editor, save it as UTF-8 and import it again.' : '') +
+    (kept ? '' : '<br>This browser could not save the export (storage is full or turned off), so you will need to import it again next visit.'));
+  S.sel = null; S.cmp = [];
+  setData(snap.id);
+}
+async function readFile(f) { const {text, enc} = await decodeFile(f); ingest(text, f.name, enc); }
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.append(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (x) {}
+    ta.remove();
+    return ok;
+  }
+}
+
+/* ---------- shell ---------- */
+const TABS = ['xi', 'tactics', 'squad', 'player', 'matrix', 'compare', 'growth', 'roles', 'import'];
+const R = {xi: renderXI, tactics: renderTactics, squad: renderSquad, player: renderPlayer, matrix: renderMatrix, compare: renderCompare, growth: renderGrowth, roles: renderRoles, import: renderImport};
+function render() {
+  const cur = S.snaps.find(s => s.id === S.cur);
+  $('#ds').innerHTML = S.snaps.map(s => `<option value="${esc(s.id)}"${s.id === S.cur ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+  $('#ver').innerHTML = verOptions(VER);
+  $('#note').textContent = cur?.sample ? 'Sample squad of fictional players. Use Import to load your own export.' : `${DATA.players.length} players loaded from your ${VERSIONS[VER].short} export.`;
+  document.querySelectorAll('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + S.tab));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.tab));
+  R[S.tab]();
+}
+function go(tab) {
+  S.tab = tab;
+  if (location.hash !== '#' + tab) { try { history.replaceState(null, '', '#' + tab); } catch (e) {} }
+  render();
+  window.scrollTo({top: 0});
+}
+const toggleOut = (n, avail) => { ui.out = ui.out.filter(x => x !== n); if (!avail) ui.out.push(n); saveUI(); };
+
+/* Markdown export on claude.ai: the whole squad, not just the rows on screen */
+addEventListener('claude:export', e => e.detail?.setRows?.('#sq-t', DATA.players.map(p => { const rl = rolesFor(p), o2 = PHASED ? rolesFor(p, 'oop')[0] : null; return {Player: p.name, Position: p.posStr || '', Age: p.age || '', 'Best role': rl[0] ? `${rl[0].r.name} (${Math.round(rl[0].v)})` : '', 'Best out-of-possession role': o2 ? `${o2.r.name} (${Math.round(o2.v)})` : '', Available: ui.out.includes(p.name) ? 'No' : 'Yes', Ability: p.ab ?? '', Potential: p.pt ?? '', Value: p.value || '', Wage: p.wage || '', Expires: p.expires || ''}; })));
+addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TABS.includes(h) && h !== S.tab) { S.tab = h; render(); } });
+document.addEventListener('click', async e => {
+  const t = e.target;
+  let el;
+  if ((el = t.closest('[data-p]'))) { S.sel = el.dataset.p; go('player'); return; }
+  if ((el = t.closest('[data-tag]'))) { const k = el.dataset.tag; ui.tags = ui.tags.includes(k) ? ui.tags.filter(x => x !== k) : [...ui.tags, k]; S.style = null; saveUI(); renderTactics(); return; }
+  if ((el = t.closest('[data-style]'))) { S.style = el.dataset.style; renderTactics(); return; }
+  if ((el = t.closest('[data-usestyle]'))) { const st = STYLES.find(x => x.id === el.dataset.usestyle); ui.formation = st.form; ui.slotRoles[roleSetKey() + ':' + st.form] = st.slots.map(a => [...a]); S.slot = null; saveUI(); go('xi'); return; }
+  if ((el = t.closest('[data-slot]'))) { S.slot = +el.dataset.slot; renderXI(); return; }
+  if ((el = t.closest('[data-sort]'))) { const k = el.dataset.sort; S.sort = S.sort.k === k ? {k, d: -S.sort.d} : {k, d: ['name', 'pos', 'exp'].includes(k) ? 1 : -1}; renderSquad(); return; }
+  if ((el = t.closest('[data-mxs]'))) { S.msort = S.msort === el.dataset.mxs ? null : el.dataset.mxs; renderMatrix(); return; }
+  if ((el = t.closest('[data-cyc]'))) {
+    const r = RB[S.redit], a = el.dataset.cyc, s = r.key.includes(a) ? 2 : r.pref.includes(a) ? 1 : 0;
+    r.key = r.key.filter(x => x !== a); r.pref = r.pref.filter(x => x !== a);
+    if (s === 0) r.pref.push(a); else if (s === 1) r.key.push(a);
+    const same = (x, y) => x.length === y.length && x.every(v => y.includes(v));
+    if (same(r.key, r.dk) && same(r.pref, r.dp)) delete edits()[r.id]; else edits()[r.id] = {key: r.key, pref: r.pref};
+    saveUI(); clearCache(); renderRoles(); return;
+  }
+  if ((el = t.closest('[data-ds]'))) { setData(el.dataset.ds); return; }
+  if ((el = t.closest('[data-del]'))) {
+    const id = el.dataset.del;
+    if (S.arm !== id) { S.arm = id; renderImport(); return; }
+    S.arm = null; S.snaps = S.snaps.filter(s => s.id !== id); SQ.delete(id); saveSnaps();
+    if (S.cur === id) setData('sample-mid'); else renderImport();
+    return;
+  }
+  if (t.closest('#xi-reset')) { delete ui.slotRoles[formKey()]; saveUI(); renderXI(); return; }
+  if (t.closest('#sq-all')) { S.all = true; renderSquad(); return; }
+  if (t.closest('#pl-cmp')) { S.cmp = [S.sel, ...S.cmp.filter(n => n && n !== S.sel)].slice(0, 3); go('compare'); return; }
+  if (t.closest('#ro-reset')) { const r = RB[S.redit]; r.key = [...r.dk]; r.pref = [...r.dp]; delete edits()[r.id]; saveUI(); clearCache(); renderRoles(); return; }
+  if (t.closest('#ro-resetall')) { ui.edits[roleSetKey()] = {}; ui.kw = 3; ui.pw = 1; saveUI(); loadRoles(VER); renderRoles(); return; }
+  if (t.closest('#paste-go')) { const v = $('#paste').value; if (v.trim()) ingest(v, 'Pasted text', 'pasted'); return; }
+  if (t.closest('#copy-cols')) { const ok = await copyText(viewText()); $('#copy-ok').textContent = ok ? 'Copied.' : 'Copy failed: select the list above instead.'; return; }
+});
+document.addEventListener('change', e => {
+  const t = e.target, id = t.id;
+  if (t.dataset.out != null) { toggleOut(t.dataset.out, t.checked); renderSquad(); return; }
+  if (id === 'ds') setData(t.value);
+  else if (id === 'ver') {
+    const s = S.snaps.find(x => x.id === S.cur);
+    s.ver = t.value;
+    if (!s.sample) saveSnaps();
+    loadRoles(t.value); render();
+  }
+  else if (id === 'imp-ver') { ui.impVer = t.value; saveUI(); renderImport(); }
+  else if (id === 'xi-f') { ui.formation = t.value; S.slot = null; saveUI(); renderXI(); }
+  else if (id === 'xi-fam') { ui.fam = t.checked; saveUI(); renderXI(); }
+  else if (/^xi-role-\d$/.test(id)) { const arr = slotRoles().map(rs => rs.map(r => r.id)); arr[S.slot][+id.slice(-1)] = t.value; ui.slotRoles[formKey()] = arr; saveUI(); renderXI(); }
+  else if (id === 'sq-grp') { S.grp = t.value; renderSquad(); }
+  else if (id === 'pl-sel') { S.sel = t.value; renderPlayer(); }
+  else if (id === 'pl-av') toggleOut(S.sel, t.checked);
+  else if (/^cmp\d$/.test(id)) { const c = [0, 1, 2].map(i => S.cmp[i] || ''); c[+id[3]] = t.value; S.cmp = c; renderCompare(); }
+  else if (id === 'gr-base') { S.base = t.value; renderGrowth(); }
+  else if (id === 'mx-g') { S.mgrp = t.value; S.msort = null; renderMatrix(); }
+  else if (id === 'mx-nat') { S.mnat = t.checked; renderMatrix(); }
+  else if (id === 'mx-ph') { S.mph = t.value; S.msort = null; renderMatrix(); }
+  else if (id === 'ro-sel') { S.redit = t.value; renderRoles(); }
+  else if (id === 'ro-kw' || id === 'ro-pw') { const v = parseFloat(t.value); if (!isNaN(v) && v >= 0) { ui[id === 'ro-kw' ? 'kw' : 'pw'] = v; saveUI(); clearCache(); renderRoles(); } }
+  else if (id === 'file' && t.files[0]) { readFile(t.files[0]); t.value = ''; }
+});
+document.addEventListener('input', e => { if (e.target.id === 'sq-q') { S.q = e.target.value; renderSquad(); } });
+const drop = $('#drop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) readFile(f); });
+
+/* ---------- start ---------- */
+const h = location.hash.slice(1);
+if (TABS.includes(h)) S.tab = h;
+if (!VERSIONS[ui.impVer]) ui.impVer = DEFAULT_VERSION;
+setData(S.cur);
+}
