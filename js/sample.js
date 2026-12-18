@@ -1,5 +1,5 @@
 /* Sample squad of fictional players, generated in the same format as the FM26 plugin's CSV,
-   so it runs through the real import code. Two snapshots show the Development view; a scouting list shows the Scouting view. */
+   so it runs through the real import code. Two snapshots show the Development view; a youth team and a scouting list fill the U19 and Scouting views. */
 
 const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -29,10 +29,17 @@ const SAMPLE = [
   ['Ruben Kastelic','SVN',26,'AM (C)',15,'Pas Vis Tec Fir Dec Fla Lon','Str Tck Mar Hea','Perfectionist','Right'],
   ['Teodor Vass','HUN',24,'ST (C)',15,'Fin OtB Cmp Acc Fir Dri','Mar Tck Pos','Driven','Right'],
   ['Kwame Asante-Lyle','GHA',29,'ST (C)',13,'Hea Str Jum Bra Fin','Acc Agi Dri','Resolute','Right'],
-  ['Luca Fioravanti','ITA',20,'AM (C), ST (C)',12,'Fin Fir Tec Cmp Vis','Str Hea Sta','Ambitious','Left'],
+  ['Luca Fioravanti','ITA',20,'AM (C), ST (C)',12,'Fin Fir Tec Cmp Vis','Str Hea Sta','Ambitious','Left']
+];
+/* Sample youth team, imported separately from the senior squad */
+const SAMPLE_YOUTH = [
   ['Milo Ferrante','ITA',17,'D (C)',10,'Hea Jum Tck Mar','Pas Cmp Dec','Determined','Right'],
   ['Arvid Holm','SWE',18,'DM, M (C)',11,'Pas Tea Wor Ant Fir','Str Pac','Professional','Left'],
-  ['Jonah Okeke','ENG',16,'ST (C)',9,'Acc Pac Fin Dri','Str Cmp','Ambitious','Right']
+  ['Jonah Okeke','ENG',16,'ST (C)',9,'Acc Pac Fin Dri','Str Cmp','Ambitious','Right'],
+  ['Kacper Wilk','POL',17,'GK',9,'Ref Han Agi','Kic Com','Balanced','Right'],
+  ['Thiago Lameira','BRA',17,'AM (C)',11,'Dri Tec Fla Fir Vis','Str Tck Hea','Ambitious','Right'],
+  ['Rasmus Eklund','SWE',16,'D/WB (L)',9,'Pac Acc Cro Sta','Hea Str','Determined','Left'],
+  ['Sid Mahrez','ALG',18,'M/AM (R)',10,'Acc Pac Dri Cro','Mar Hea','Spirited','Right']
 ];
 /* Sample scouting list: same fields plus club. Clubs and players are fictional. */
 const SCOUT_SAMPLE = [
@@ -103,5 +110,6 @@ function toSnap(list, id, label) {
 function sampleSnaps() {
   const base = genBase();
   return [toSnap(derivePre(base), 'sample-pre', 'Sample squad · pre-season'), toSnap(base, 'sample-mid', 'Sample squad · mid-season'),
+    {...toSnap(genBase(SAMPLE_YOUTH, 1919), 'sample-youth', 'Sample youth team'), kind: 'youth'},
     {...toSnap(genBase(SCOUT_SAMPLE, 404), 'sample-scout', 'Sample scouting list'), kind: 'scout'}];
 }
