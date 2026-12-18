@@ -133,6 +133,7 @@ function buildSquad(headers, rows) {
     let n = p.name, k = 2;
     while (byName.has(n)) n = `${p.name} (${k++})`;
     p.name = n;
+    if (!p.posStr && p.bestPos) p.posStr = p.bestPos; // Best Pos only when the file has no Position column
     p.pos = parsePos(p.posStr);
     p.gk = p.pos.has('GK') || (!p.pos.size && (p.a.Ref ?? 0) > (p.a.Fin ?? 0) + 6);
     p.ageN = num(p.age); p.ab = num(p.ability); p.pt = num(p.potential);
@@ -141,6 +142,13 @@ function buildSquad(headers, rows) {
     players.push(p); byName.set(p.name, p);
   });
   if (!players.length) return {error: 'The file has headings but no player rows.'};
+  // The FM26 Player Export plugin can misread star ratings: every player comes out as 4.5 or 5 stars.
+  // A real squad never looks like that, so ignore both star columns rather than show wrong values.
+  const abs = players.map(p => p.ab).filter(v => v != null);
+  if (abs.length >= 15 && abs.every(v => v === 4.5 || v === 5)) {
+    info.starsBad = true;
+    for (const p of players) { p.ab = p.pt = null; p.ability = p.potential = ''; }
+  }
   return {players, byName, info};
 }
 

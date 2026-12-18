@@ -26,7 +26,7 @@ for (const a of ATTRS) { ATTR_IX[norm(a)] = a; ATTR_IX[norm(FULL[a])] = a; }
 Object.assign(ATTR_IX, {longthrows:'LTh',freekicks:'Fre',freekick:'Fre',penalties:'Pen',jumping:'Jum',punching:'Pun',tendencytopunch:'Pun',rushingout:'TRO',tendencytorushout:'TRO',oneonones:'1v1',workrate:'Wor',offtheball:'OtB',aerialability:'Aer'});
 
 /* Column headings mapped to player details */
-const META = {name:'player name playername',posStr:'position positions bestpos bestposition',age:'age',nation:'nation nationality',club:'club team',wage:'wage wages salary',value:'transfervalue value askingprice estimatedvalue estvalue',expires:'expires contractexpires contract expiry contractend',ability:'ability currentability ca abilitystars',potential:'potential potentialability pa potentialstars',personality:'personality',foot:'preferredfoot foot',height:'height',inf:'inf'};
+const META = {name:'player name playername',posStr:'position positions',bestPos:'bestpos bestposition',age:'age',nation:'nation nationality',club:'club team',wage:'wage wages salary',value:'transfervalue value askingprice estimatedvalue estvalue',expires:'expires contractexpires contract expiry contractend',ability:'ability currentability ca abilitystars',potential:'potential potentialability pa potentialstars',personality:'personality',foot:'preferredfoot foot',height:'height',inf:'inf'};
 const META_IX = {};
 for (const [k, v] of Object.entries(META)) for (const a of v.split(' ')) META_IX[a] = k;
 
