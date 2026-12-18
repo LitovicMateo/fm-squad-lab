@@ -182,3 +182,5 @@ dl.instr div{display:contents}dl.instr dt{color:var(--mut)}dl.instr dd{margin:0;
 .wlegend i.wband{display:inline-block;width:16px;height:10px;background:color-mix(in srgb,var(--mut) 14%,transparent);border:1px dashed var(--mut)}
 .wtip{position:absolute;z-index:5;width:180px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;box-shadow:0 4px 14px #0003;font-size:13px;pointer-events:none;display:grid;gap:2px}
 .w-over{background:color-mix(in srgb,var(--over) 22%,var(--bg))}.w-under{background:color-mix(in srgb,var(--under) 22%,var(--bg))}.w-fair{background:var(--line)}
+.styles { margin-top: 12px; }
+.styles h4, .card > h4 { margin: 12px 0 4px; font-size: 13px; }

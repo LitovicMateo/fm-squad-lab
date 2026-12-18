@@ -29,39 +29,64 @@ const SOURCES = {
 /* ---------- traits ----------
    side: 'L'/'R' is filled in from the player's wide position where a trait names a side.
    need: attributes that must be at least this high for the advice to apply. */
-const TRAITS_BY_ROLE = {
-  P:    {good: ['Likes To Try To Break Offside Trap', 'Penalty Box Player'], src: ['fms_traits'], conf: 'medium'},
-  TF:   {good: ['Plays With Back To Goal'], src: ['fms_traits'], conf: 'medium'},
-  DLF:  {good: ['Comes Deep To Get Ball', 'Plays One-Twos'], src: ['fms_traits'], conf: 'medium'},
-  F9:   {good: ['Comes Deep To Get Ball', 'Plays One-Twos'], src: ['fms_traits'], conf: 'medium'},
-  CHF:  {good: ['Moves Into Channels'], src: ['fms_traits'], conf: 'medium'},
-  CF:   {good: ['Gets Into Opposition Area', 'Tries First Time Shots'], src: ['p4fm_traits'], conf: 'medium'},
-  IF:   {good: ['Cuts Inside From {side} Wing', 'Moves Ball To {foot} Foot Before Dribble Attempt'], src: ['fms_traits'], conf: 'medium'},
-  WF:   {good: ['Likes To Try To Break Offside Trap'], src: ['si_wide'], conf: 'low'},
-  W:    {good: ['Hugs Line', 'Runs With Ball Down {side}'], src: ['fms_traits', 'p4fm_traits'], conf: 'medium'},
-  PW:   {good: ['Tries Killer Balls Often'], need: {Vis: 13, Pas: 13}, src: ['fms_traits'], conf: 'medium'},
-  AP:   {good: ['Tries Killer Balls Often', 'Plays One-Twos'], need: {Vis: 13, Pas: 13}, src: ['fms_traits'], conf: 'medium'},
-  FR:   {good: ['Tries Killer Balls Often', 'Plays One-Twos'], need: {Vis: 13, Pas: 13}, src: ['fms_traits'], conf: 'medium'},
-  DLP:  {good: ['Dictates Tempo', 'Tries Long Range Passes'], src: ['fms_traits'], conf: 'medium'},
-  BBM:  {good: ['Arrives Late In Opposition Area'], src: ['fms_traits'], conf: 'medium'},
-  CHM:  {good: ['Moves Into Channels'], src: ['fms_traits'], conf: 'medium'},
-  ACB:  {good: ['Brings Ball Out Of Defence'], src: ['fms_traits'], conf: 'medium'},
-  BPCB: {good: ['Tries Long Range Passes', 'Brings Ball Out Of Defence'], src: ['fms_traits', 'p4fm_traits'], conf: 'medium'},
-  AWB:  {good: ['Gets Forward Whenever Possible', 'Knocks Ball Past Opponent'], src: ['fms_traits', 'p4fm_traits'], conf: 'medium'},
-  WB:   {good: ['Knocks Ball Past Opponent', 'Runs With Ball Down {side}'], src: ['p4fm_traits'], conf: 'medium'},
-  BPGK: {good: ['Plays Ball With Feet'], src: ['fms_traits'], conf: 'medium'},
-  oSK:  {good: ['Plays Ball With Feet'], src: ['fms_traits'], conf: 'medium'},
-  oHFB: {good: ['Stays Back At All Times'], src: ['fms_traits'], conf: 'medium'},
-  oHWB: {good: ['Stays Back At All Times'], src: ['fms_traits'], conf: 'medium'},
-  oPDM: {good: ['Dives Into Tackles'], need: {Tck: 13}, src: ['p4fm_traits'], conf: 'medium'},
-  oPCM: {good: ['Dives Into Tackles'], need: {Tck: 13}, src: ['p4fm_traits'], conf: 'medium'}
-};
-
-/* Attribute-based suggestions for any outfield player (one community theory, untested) */
-const TRAITS_BY_ATTR = [
-  {trait: 'Places Shots', when: p => p.a.Fin >= 14 && p.a.Cmp >= 14 && p.a.Tec >= 14, why: 'finishes with composure and technique', src: ['arena_traits'], conf: 'low'},
-  {trait: 'Shoots With Power', when: p => p.a.Fin >= 13 && p.a.Cmp != null && p.a.Cmp <= 11, why: 'good finisher whose composure is low', src: ['arena_traits'], conf: 'low'},
-  {trait: 'Likes To Round Keeper', when: p => p.a.Dri >= 14 && p.a.Fin != null && p.a.Fin <= 11, why: 'strong dribbler, weaker finisher', src: ['arena_traits'], conf: 'low'}
+/* Trait catalogue. A trait changes what a player tries, not how well he does it (FM-Arena engine tests),
+   so each trait lists the attributes that decide whether the extra attempts succeed.
+   need: [attr, n] means n or more, [attr, -n] means n or less. pos: position groups where it can help
+   (GK, CB, FB, MID, W, AM, ST, as in ENGINE). roles: roles it is made for (in or out of possession).
+   not: traits it clashes with; the app suggests only the better fit of a clashing pair.
+   fam groups similar traits so the player page can show how his attributes choose between them.
+   Thresholds are community guidance plus the engine descriptions, not measured cut-offs. */
+const TRAIT_FAMS = {fin: 'Finishing', range: 'Shooting range', drib: 'Taking on a defender', pass: 'Passing', move: 'Movement', def: 'Defending', set: 'Set pieces', gk: 'Goalkeeping'};
+const ATT = ['ST', 'AM', 'W'];
+const TRAITS = [
+  // finishing: how he shoots
+  {t: 'Places Shots', fam: 'fin', pos: ATT, roles: ['CF', 'P', 'IF', 'WF', 'SS', 'F9', 'DLF'], need: [['Fin', 14], ['Cmp', 14], ['Tec', 14]], pri: 1, not: ['Shoots With Power'], why: 'aims for the corners, which takes technique and composure', src: ['arena_traits', 'fms_traits'], conf: 'low'},
+  {t: 'Shoots With Power', fam: 'fin', pos: ATT, roles: ['TF', 'CF', 'CHF', 'P', 'WF'], need: [['Fin', 13], ['Lon', 12]], not: ['Places Shots'], why: 'hits it hard rather than aiming, which forgives lower composure and technique', src: ['arena_traits', 'fms_traits'], conf: 'low'},
+  {t: 'Tries First Time Shots', fam: 'fin', pos: ['ST'], roles: ['P', 'CF', 'IF', 'WF'], need: [['Fin', 15], ['Tec', 14], ['Ant', 13]], why: 'shoots without a touch, so the finishing has to be clean', src: ['p4fm_traits'], conf: 'low'},
+  {t: 'Likes To Round Keeper', fam: 'fin', pos: ['ST', 'W'], roles: ['P', 'IF', 'WF', 'CF'], need: [['Dri', 14], ['Acc', 14], ['Cmp', 13]], not: ['Likes To Lob Keeper'], why: 'takes the keeper on in one-on-ones, so he needs dribbling, a burst and composure', src: ['arena_traits'], conf: 'low'},
+  {t: 'Likes To Lob Keeper', fam: 'fin', pos: ['ST', 'AM'], roles: ['F9', 'SS', 'CF', 'AM'], need: [['Tec', 15], ['Cmp', 15], ['Fla', 14]], not: ['Likes To Round Keeper'], why: 'chips the keeper, which only works with high technique and composure', src: ['fms_traits'], conf: 'low'},
+  // shooting range
+  {t: 'Shoots From Distance', fam: 'range', pos: ['ST', 'AM', 'W', 'MID'], roles: ['AM', 'SS', 'IF', 'BBM', 'CM'], need: [['Lon', 16], ['Tec', 14]], not: ['Refrains From Taking Long Shots'], why: 'measured in the engine: about 4.6 more shots a game, 21 fewer passes and no better chances, so only an elite long shot makes it pay', src: ['arena_traits'], conf: 'medium'},
+  {t: 'Refrains From Taking Long Shots', fam: 'range', pos: ['CB', 'FB', 'MID', 'AM', 'W'], roles: ['DM', 'HB', 'DLP', 'CM', 'FB', 'WB', 'IWB'], need: [['Lon', -11]], not: ['Shoots From Distance'], why: 'keeps the ball instead of wasting it on long shots he rarely scores', src: ['arena_traits'], conf: 'low'},
+  // taking on a defender
+  {t: 'Knocks Ball Past Opponent', fam: 'drib', pos: ['W', 'FB', 'ST'], roles: ['W', 'WF', 'IF', 'WB', 'AWB', 'WM'], need: [['Acc', 15], ['Pac', 15], ['Dri', 12]], pri: 1, why: 'pushes the ball past his man and outruns him, so pace and acceleration do the work more than dribbling', src: ['fms_traits', 'p4fm_traits'], conf: 'medium'},
+  {t: 'Runs With Ball Often', fam: 'drib', pos: ['W', 'AM', 'ST', 'MID'], roles: ['W', 'IF', 'IW', 'WF', 'AM', 'SS', 'BBM', 'WM'], need: [['Dri', 14], ['Agi', 13], ['Bal', 13]], not: ['Runs With Ball Rarely'], why: 'the engine values a dribble up to twice as much, so he needs the dribbling and balance to keep the ball', src: ['arena_traits'], conf: 'medium'},
+  {t: 'Runs With Ball Rarely', fam: 'drib', pos: ['CB', 'MID', 'FB'], roles: ['DM', 'HB', 'DLP', 'NNCB', 'CB', 'FB'], need: [['Dri', -11]], not: ['Runs With Ball Often', 'Runs With Ball Through Centre', 'Knocks Ball Past Opponent'], why: 'passes instead of losing the ball in a dribble', src: ['arena_traits'], conf: 'medium'},
+  {t: 'Tries Tricks', fam: 'drib', pos: ['W', 'AM', 'ST'], roles: ['W', 'IF', 'AM', 'SS', 'F9', 'IW'], need: [['Fla', 15], ['Tec', 14], ['Dri', 14]], why: 'tricks only pay off with high flair and technique', src: ['fms_traits'], conf: 'low'},
+  {t: 'Runs With Ball Through Centre', fam: 'drib', pos: ['MID', 'AM'], roles: ['AM', 'SS', 'BBM', 'MP'], need: [['Dri', 14], ['Acc', 13], ['Bal', 13]], not: ['Runs With Ball Rarely'], why: 'drives through the middle, which needs dribbling and balance in traffic', src: ['p4fm_traits'], conf: 'low'},
+  {t: 'Cuts Inside From {side} Wing', fam: 'drib', pos: ['W'], roles: ['IF', 'IW', 'WF', 'W'], need: [['Dri', 13]], wide: 'inside', not: ['Hugs Line', 'Runs With Ball Down {side}'], why: 'comes inside onto his stronger foot to shoot or pass', src: ['fms_traits'], conf: 'medium'},
+  {t: 'Runs With Ball Down {side}', fam: 'drib', pos: ['W', 'FB'], roles: ['W', 'WM', 'WB', 'AWB'], need: [['Dri', 13], ['Pac', 13]], wide: 'outside', not: ['Cuts Inside From {side} Wing'], why: 'stays wide and attacks the flank on his stronger foot', src: ['fms_traits', 'p4fm_traits'], conf: 'medium'},
+  {t: 'Moves Ball To {foot} Foot Before Dribble Attempt', fam: 'drib', pos: ['W'], roles: ['IF', 'IW', 'W'], need: [['Dri', 13]], oneFoot: true, why: 'sets himself on his stronger foot before taking a man on', src: ['fms_traits'], conf: 'medium'},
+  // passing
+  {t: 'Tries Killer Balls Often', fam: 'pass', pos: ['MID', 'AM', 'W', 'ST'], roles: ['AP', 'PW', 'FR', 'DLP', 'MP', 'BBP', 'F9'], need: [['Vis', 15], ['Pas', 14]], pri: 1, not: ['Plays Short Simple Passes'], why: 'the engine lets him try through balls without a high vision roll, so the vision and passing have to be real', src: ['arena_traits', 'fms_traits'], conf: 'medium'},
+  {t: 'Tries Long Range Passes', fam: 'pass', pos: ['CB', 'MID', 'FB'], roles: ['DLP', 'BPCB', 'HB', 'PLWB', 'BBP'], need: [['Pas', 15], ['Vis', 14], ['Tec', 13]], not: ['Plays Short Simple Passes'], why: 'long balls and switches, which give the ball away when misplaced', src: ['fms_traits', 'p4fm_traits'], conf: 'medium'},
+  {t: 'Switches Ball To Other Flank', fam: 'pass', pos: ['MID', 'FB'], roles: ['DLP', 'BBP', 'AP', 'PLWB', 'IWB', 'HB'], need: [['Pas', 15], ['Vis', 15]], not: ['Plays Short Simple Passes'], why: 'opens play to the far side, which takes range and vision', src: ['fms_traits'], conf: 'low'},
+  {t: 'Plays One-Twos', fam: 'pass', pos: ['AM', 'ST', 'MID', 'W'], roles: ['AP', 'F9', 'DLF', 'SS', 'AM', 'MP', 'IW', 'IF', 'FR'], need: [['Pas', 13], ['Fir', 13], ['OtB', 13]], why: 'quick give-and-goes need a clean touch and the run after', src: ['fms_traits'], conf: 'medium'},
+  {t: 'Dictates Tempo', fam: 'pass', pos: ['MID'], roles: ['DLP', 'BBP', 'MP', 'AP', 'HB'], need: [['Pas', 14], ['Vis', 14], ['Dec', 14], ['Cmp', 14]], why: 'sets the team\'s rhythm, so he must be a good decision-maker', src: ['fms_traits'], conf: 'medium'},
+  {t: 'Plays Short Simple Passes', fam: 'pass', pos: ['CB', 'MID', 'FB'], roles: ['DM', 'HB', 'CM', 'NNCB', 'CB', 'FB'], need: [['Vis', -12]], not: ['Tries Killer Balls Often', 'Tries Long Range Passes', 'Switches Ball To Other Flank'], why: 'keeps it simple when his vision is limited; measured at about 14 more completed passes a game', src: ['arena_traits'], conf: 'medium'},
+  {t: 'Crosses Early', fam: 'pass', pos: ['W', 'FB'], roles: ['W', 'WB', 'AWB', 'FB', 'WM'], need: [['Cro', 14], ['Vis', 12]], why: 'crosses before the defence is set', src: ['fms_traits'], conf: 'low'},
+  {t: 'Curls Ball', fam: 'pass', pos: ['W', 'FB', 'AM', 'MID'], need: [['Tec', 15], ['Cro', 13]], why: 'one of the few traits that changes the ball itself, not how often he tries something', src: ['fms_traits'], conf: 'medium'},
+  // movement
+  {t: 'Likes To Try To Break Offside Trap', fam: 'move', pos: ['ST', 'W'], roles: ['P', 'CF', 'WF', 'CHF', 'SS', 'IF'], need: [['Acc', 15], ['Pac', 14], ['OtB', 13], ['Ant', 13]], not: ['Comes Deep To Get Ball'], why: 'the engine has him wait about 1.5 m from the last defender instead of 3 m, so he needs the pace to win the race', src: ['arena_traits', 'fms_traits'], conf: 'medium'},
+  {t: 'Gets Into Opposition Area', fam: 'move', pos: ['ST', 'W', 'AM'], roles: ['CF', 'P', 'IF', 'WF', 'SS'], need: [['OtB', 14], ['Fin', 12]], why: 'arrives in the box for chances', src: ['p4fm_traits'], conf: 'medium'},
+  {t: 'Arrives Late In Opposition Area', fam: 'move', pos: ['MID', 'AM'], roles: ['BBM', 'CM', 'CHM', 'MP', 'AM', 'BBP'], need: [['OtB', 13], ['Ant', 13], ['Sta', 14]], why: 'late runs from midfield need timing and the legs to make them', src: ['fms_traits'], conf: 'medium'},
+  {t: 'Moves Into Channels', fam: 'move', pos: ['ST', 'MID'], roles: ['CHF', 'CF', 'WF', 'CHM', 'DLF'], need: [['Pac', 14], ['OtB', 13]], why: 'drifts into the gaps between full-back and centre-back', src: ['fms_traits'], conf: 'medium'},
+  {t: 'Comes Deep To Get Ball', fam: 'move', pos: ['ST', 'AM'], roles: ['DLF', 'F9', 'SS', 'FR'], need: [['Fir', 14], ['Pas', 13], ['Vis', 13]], not: ['Likes To Try To Break Offside Trap'], why: 'drops off to link play, so he needs the touch and passing to use it', src: ['fms_traits'], conf: 'medium'},
+  {t: 'Plays With Back To Goal', fam: 'move', pos: ['ST'], roles: ['TF', 'DLF', 'CF'], need: [['Str', 15], ['Bal', 13], ['Fir', 12]], why: 'holds the ball up against a defender, which takes strength and balance', src: ['fms_traits'], conf: 'medium'},
+  {t: 'Hugs Line', fam: 'move', pos: ['W', 'FB'], roles: ['W', 'WM', 'WB', 'AWB'], need: [['Pac', 13], ['Cro', 12]], wide: 'outside', not: ['Cuts Inside From {side} Wing'], why: 'stays wide to stretch the pitch', src: ['fms_traits', 'p4fm_traits'], conf: 'medium'},
+  {t: 'Gets Forward Whenever Possible', fam: 'move', pos: ['FB', 'MID'], roles: ['AWB', 'WB', 'BBM', 'CHM'], need: [['Sta', 15], ['Acc', 13], ['Wor', 13]], not: ['Stays Back At All Times'], why: 'overlaps at every chance, and needs the stamina to get back', src: ['fms_traits', 'p4fm_traits'], conf: 'medium'},
+  {t: 'Stays Back At All Times', fam: 'move', pos: ['FB', 'MID', 'CB'], roles: ['oHFB', 'oHWB', 'DM', 'HB', 'NNCB', 'IFB'], need: [['Pos', 13]], not: ['Gets Forward Whenever Possible'], why: 'holds position to protect the defence', src: ['fms_traits'], conf: 'medium'},
+  {t: 'Roams From Position', fam: 'move', pos: ['AM', 'ST', 'MID'], roles: ['FR', 'SS', 'F9', 'MP'], need: [['Fla', 14], ['OtB', 13], ['Dec', 13]], why: 'finds space, but a poor decision-maker just leaves a hole', src: ['fms_traits'], conf: 'low'},
+  // defending
+  {t: 'Marks Opponent Tightly', fam: 'def', pos: ['CB', 'FB', 'MID'], need: [['Mar', 14], ['Acc', 13], ['Str', 13]], why: 'the engine skips his teamwork and positioning check and has him stick to his man, so he must be quick and strong enough not to get turned', src: ['arena_traits'], conf: 'medium'},
+  {t: 'Does Not Dive Into Tackles', fam: 'def', pos: ['CB', 'FB', 'MID'], roles: ['CB', 'NNCB', 'BPCB', 'ACB', 'WCB', 'oCB', 'FB', 'IFB'], need: [['Tck', -15]], not: ['Dives Into Tackles'], why: 'stays on his feet; testers rate it almost always useful unless he is an elite tackler', src: ['arena_traits', 'fms_traits'], conf: 'low'},
+  {t: 'Dives Into Tackles', fam: 'def', pos: ['MID'], roles: ['oPDM', 'oPCM'], need: [['Tck', 15], ['Agg', 13]], not: ['Does Not Dive Into Tackles'], why: 'goes to ground to win the ball in a pressing role, which needs elite tackling', src: ['p4fm_traits'], conf: 'medium'},
+  {t: 'Brings Ball Out Of Defence', fam: 'def', pos: ['CB', 'FB'], roles: ['ACB', 'BPCB', 'WCB', 'OCB', 'IWB', 'HB'], need: [['Dri', 12], ['Cmp', 13], ['Pas', 12]], why: 'carries the ball out from the back, so he needs composure under a press', src: ['fms_traits', 'p4fm_traits'], conf: 'medium'},
+  // set pieces
+  {t: 'Possesses Long Flat Throw', fam: 'set', pos: ['FB', 'W', 'MID', 'CB'], need: [['LTh', 16]], why: 'the engine adds about 8 m to his long throws, turning them into crosses', src: ['arena_traits'], conf: 'medium'},
+  // goalkeepers
+  {t: 'Uses Long Throw To Start Counter Attacks', fam: 'gk', gk: true, pos: ['GK'], roles: ['GK', 'BPGK', 'oSK'], need: [['Thr', 15]], why: 'releases quick attacks by hand', src: ['fms_traits'], conf: 'low'},
+  {t: 'Plays Ball With Feet', fam: 'gk', gk: true, pos: ['GK'], roles: ['BPGK', 'oSK'], need: [['Pas', 12], ['Kic', 13], ['Cmp', 13]], why: 'joins the build-up, which needs composure and a decent pass', src: ['fms_traits'], conf: 'medium'}
 ];
 
 /* Traits to avoid; when(p, role) decides if the warning applies to this player */
@@ -72,11 +97,21 @@ const TRAITS_AVOID = [
   {trait: 'Shoots From Distance', when: p => p.a.Lon != null && p.a.Lon < 13, why: 'more shots, fewer passes and no better chances unless long shots are a strength', src: ['arena_traits'], conf: 'medium'},
   {trait: 'Tries Tricks', when: p => (p.a.Fla != null && p.a.Fla < 12) || p.pos.has('DC'), why: 'loses the ball without the flair to back it up', src: ['fms_traits'], conf: 'medium'},
   {trait: 'Looks For Pass Rather Than Attempting To Score', when: (p, r) => ['CF', 'P', 'CHF', 'TF', 'SS'].includes(r?.id), why: 'a striker who is there to finish should shoot', src: ['fms_traits'], conf: 'medium'},
-  {trait: 'Plays No Through Balls', when: (p, r) => ['AP', 'MP', 'FR', 'DLP', 'PW', 'BBP', 'F9'].includes(r?.id), why: 'takes away a creator\'s main weapon', src: ['fms_traits'], conf: 'medium'}
+  {trait: 'Plays No Through Balls', when: (p, r) => ['AP', 'MP', 'FR', 'DLP', 'PW', 'BBP', 'F9'].includes(r?.id), why: 'takes away a creator\'s main weapon', src: ['fms_traits'], conf: 'medium'},
+  {trait: 'Knocks Ball Past Opponent', when: p => !p.gk && (p.a.Acc < 13 || p.a.Pac < 13), why: 'without the pace to win the race he just gives the ball away', src: ['fms_traits'], conf: 'medium'},
+  {trait: 'Runs With Ball Often', when: p => !p.gk && p.a.Dri != null && p.a.Dri < 12, why: 'loses the ball in dribbles he is not good enough to win', src: ['arena_traits'], conf: 'medium'},
+  {trait: 'Tries Killer Balls Often', when: p => !p.gk && ((p.a.Vis ?? 20) < 12 || (p.a.Pas ?? 20) < 12), why: 'forces through balls he cannot see or play', src: ['arena_traits'], conf: 'medium'},
+  {trait: 'Tries Long Range Passes', when: p => !p.gk && p.a.Pas != null && p.a.Pas < 13, why: 'misplaced long balls hand the ball over', src: ['fms_traits'], conf: 'medium'},
+  {trait: 'Likes To Try To Break Offside Trap', when: p => !p.gk && p.a.Acc < 12 && p.a.Pac < 12, why: 'too slow to win the race, and the engine showed it costs passes and possession', src: ['arena_traits'], conf: 'medium'},
+  {trait: 'Marks Opponent Tightly', when: p => ['DC', 'DL', 'DR'].some(c => p.pos.has(c)) && (p.a.Acc < 11 || p.a.Pac < 11), why: 'quick forwards turn a slow tight marker', src: ['arena_traits'], conf: 'low'},
+  {trait: 'Gets Forward Whenever Possible', when: p => ['DL', 'DR', 'WBL', 'WBR'].some(c => p.pos.has(c)) && p.a.Sta != null && p.a.Sta < 12, why: 'leaves his flank open when he cannot get back', src: ['fms_traits'], conf: 'medium'},
+  {trait: 'Tries To Play Way Out Of Trouble', when: p => p.gk && ((p.a.Cmp ?? 20) < 14 || (p.a.Pas ?? 20) < 12), why: 'a keeper who dribbles under pressure without the composure for it gifts goals', src: ['fms_traits'], conf: 'medium'}
 ];
 
 const TRAIT_NOTES = [
-  'Most traits change how often a player tries something, not how good he is at it. Curls Ball and Possesses Long Flat Throw are the exceptions.',
+  'Most traits change how often a player tries something, not how good he is at it, so a trait only helps when his attributes win the extra attempts. That is why every suggestion here checks his attributes. Curls Ball and Possesses Long Flat Throw are the exceptions.',
+  'Similar traits compete: a player can have Places Shots or Shoots With Power, not both. Placed shots need finishing, composure and technique; power shots forgive lower composure. Knocks Ball Past Opponent is a pace trait, Runs With Ball Often a dribbling trait, Tries Tricks a flair trait.',
+  'Only a few trait effects have been measured. Shoots From Distance adds shots and costs passes with no better chances; Plays Short Simple Passes adds passes; breaking the offside trap costs some possession. The rest are guidance, so the thresholds are a starting point.',
   'In FM26, check on-ball traits against the in-possession role and tackling or marking traits against the out-of-possession role.',
   'Learning a trait takes weeks to months and can fail; young, professional players whose attributes suit the trait learn fastest. Mentoring and the coach\'s own suggestions worked best for FM26 players.',
   'Traits that fit the team instructions make the action happen more often; traits that clash make a player unpredictable.'

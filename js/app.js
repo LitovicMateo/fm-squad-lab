@@ -276,17 +276,53 @@ function playerTraits(p) {
   const k = Object.keys(p.x).find(h => /trait|preferred moves|ppm/i.test(h));
   return k ? new Set(String(p.x[k]).split(/[,;|\n]+/).map(x => norm(x.trim())).filter(Boolean)) : null;
 }
+/* Each of a trait's attribute needs, checked against the player: ok is null when the export lacks it */
+function traitCheck(p, k) {
+  return (k.need || []).map(([a, n]) => { const v = p.a[a], max = n < 0, m = Math.abs(n); return {a, n: m, max, v, ok: v == null ? null : max ? v <= m : v >= m, gap: v == null ? 0 : max ? v - m : m - v}; });
+}
+const footOf = p => /left/i.test(p.foot || '') ? 'Left' : /right/i.test(p.foot || '') ? 'Right' : null;
+const GRP_NAME = {GK: 'goalkeeper', CB: 'centre-back', FB: 'full-back', MID: 'midfielder', W: 'wide player', AM: 'attacking midfielder', ST: 'striker'};
+const needTxt = c => `${FULL[c.a]} ${c.v}`;
+const missTxt = c => `${FULL[c.a].toLowerCase()} reaches ${c.max ? `${c.n} or less` : c.n} (now ${c.v})`;
 function traitAdvice(p, ip, oop) {
-  const good = [];
-  for (const r of [ip, oop].filter(Boolean)) {
-    const k = TRAITS_BY_ROLE[r.id];
-    if (!k) continue;
-    const ok = !k.need || Object.entries(k.need).every(([a, n]) => (p.a[a] ?? 0) >= n);
-    if (ok) for (const t of k.good) good.push({trait: fillTrait(t, p, r.id), why: `suits ${r.name.toLowerCase()}`, src: k.src, conf: k.conf});
+  const grp = p.gk ? 'GK' : ip ? engineGroup(ip.pos[0]) : null, roles = [ip, oop].filter(Boolean);
+  const side = sideOf(p, ip?.id), foot = footOf(p), rows = [];
+  for (const k of TRAITS) {
+    if (!!k.gk !== !!p.gk) continue;
+    const role = roles.find(r => k.roles?.includes(r.id)), rel = role ? 2 : k.pos?.includes(grp) ? 1 : 0;
+    if (!rel) continue;
+    if (k.oneFoot && !foot) continue;
+    if (k.wide && side && foot && (k.wide === 'inside') !== (side !== foot)) continue; // cut inside only onto the stronger foot
+    const chk = traitCheck(p, k).filter(c => c.ok != null), miss = chk.filter(c => !c.ok);
+    const margin = chk.length ? chk.reduce((s, c) => s + Math.min(c.max ? 1 : 3, -c.gap), 0) / chk.length : 0;
+    rows.push({k, trait: fillTrait(k.t, p, ip?.id), role, rel, chk, miss, ready: !miss.length, close: miss.length === 1 && !miss[0].max && miss[0].gap <= 2, score: rel * 2 + (k.pri || 0) + margin});
   }
-  if (!p.gk) for (const k of TRAITS_BY_ATTR) if (k.when(p)) good.push({trait: k.trait, why: k.why, src: k.src, conf: k.conf});
-  const avoid = TRAITS_AVOID.filter(k => k.when(p, ip));
-  return {good: good.filter((g, i) => good.findIndex(x => x.trait === g.trait) === i), avoid};
+  rows.sort((a, b) => b.score - a.score);
+  const clash = new Set(), good = [];
+  const why = r => `${r.role ? `suits ${r.role.name.toLowerCase()}` : `useful for a ${GRP_NAME[grp]}`}${r.chk.length ? ` (${r.chk.map(needTxt).join(', ')})` : ''}: ${r.k.why}.`;
+  for (const r of rows) {
+    if (!r.ready || clash.has(r.k.t) || good.length >= 6) continue;
+    const rival = rows.find(x => x !== r && (r.k.not || []).includes(x.k.t));
+    good.push({...r, why: why(r) + (rival ? ` A better fit for him than ${rival.trait}.` : ''), src: r.k.src, conf: r.k.conf});
+    (r.k.not || []).forEach(x => clash.add(x));
+  }
+  const close = rows.filter(r => !r.ready && r.close && r.rel === 2 && !clash.has(r.k.t)).slice(0, 2)
+    .map(r => ({...r, why: `would suit ${r.role.name.toLowerCase()} once his ${missTxt(r.miss[0])}`, src: r.k.src, conf: r.k.conf}));
+  const named = new Set(good.map(g => g.trait));
+  const GK_AVOID = ['Argues With Officials', 'Tries To Play Way Out Of Trouble'], CONF = {high: 0, medium: 1, low: 2};
+  const avoid = TRAITS_AVOID.filter(k => !named.has(k.trait) && (!p.gk || GK_AVOID.includes(k.trait)) && k.when(p, ip))
+    .sort((a, b) => CONF[a.conf] - CONF[b.conf]).slice(0, 6);
+  return {good, close, avoid, rows, grp};
+}
+/* How his attributes choose between similar traits, family by family */
+function traitStylesHTML(t) {
+  const fams = Object.keys(TRAIT_FAMS).map(f => [f, t.rows.filter(r => r.k.fam === f)]).filter(([, rs]) => rs.length >= 2);
+  if (!fams.length) return '';
+  const pick = new Set(t.good.map(g => g.k.t));
+  const tag = r => pick.has(r.k.t) ? '<span class="conf c-high">suggested</span>' : r.ready ? '<span class="conf c-medium">ready</span>' : r.close ? '<span class="conf c-medium">close</span>' : r.miss.some(c => c.max) ? '<span class="conf c-low">does not suit him</span>' : '<span class="conf c-low">not yet</span>';
+  const row = r => `<li><b>${esc(r.trait)}</b> ${tag(r)} <span class="mut">${r.ready ? r.chk.map(needTxt).join(' · ') : r.miss.map(c => `${FULL[c.a]} ${c.v}, needs ${c.max ? `${c.n} or less` : `${c.n}+`}`).join(' · ')}</span></li>`;
+  return `<details class="styles"><summary>How his attributes choose between similar traits</summary>${fams.map(([f, rs]) => `<h4>${TRAIT_FAMS[f]}</h4><ul class="adv">${rs.map(row).join('')}</ul>`).join('')}
+    <p class="note">Ready means his attributes reach the level the trait relies on; close means one attribute is up to 2 short. Clashing traits, such as Places Shots and Shoots With Power, cannot both be learned, so only the better fit is suggested.</p></details>`;
 }
 /* Rough distance between positions: 1 neighbouring, 2 one step further, 3 far */
 function posDistance(a, b) {
@@ -330,10 +366,12 @@ function adviceHTML(p, ip, oop) {
   const li = (x, bad) => `<li><b>${esc(x.trait)}</b>${hasT(x) ? ` <span class="conf ${bad ? 'c-low' : 'c-high'}">${bad ? 'he has this' : 'already has it'}</span>` : ''} <span class="mut">${esc(x.why)}</span> ${confTag(x.conf)}</li>`;
   const avoid = has ? t.avoid.filter(hasT) : t.avoid;
   return `<div class="grid2" style="margin-top:16px">
-    <div class="card"><h3>Traits to train</h3>${t.good.length ? `<ul class="adv">${t.good.map(li).join('')}</ul>` : '<p class="note">No specific suggestions for his best roles.</p>'}
+    <div class="card"><h3>Traits to train</h3>${t.good.length ? `<ul class="adv">${t.good.map(li).join('')}</ul>` : '<p class="note">His attributes do not yet back up the traits his best roles use.</p>'}
+      ${t.close.length ? `<h4>Nearly there</h4><ul class="adv">${t.close.map(li).join('')}</ul>` : ''}
+      ${traitStylesHTML(t)}
       <h3 style="margin-top:16px">${has ? 'Traits to train out' : 'Traits to avoid'}</h3>${has && !avoid.length ? '<p class="note">None of his traits are on the usual list of harmful ones.</p>' : `<ul class="adv">${avoid.map(x => li(x, true)).join('')}</ul>`}${has ? '' : '<p class="note">Add a traits column to your export to see which of these he actually has.</p>'}
       <details><summary>How trait training works</summary><ul>${TRAIT_NOTES.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>
-      <p class="src">Sources: ${srcLinks([...new Set([...t.good, ...t.avoid].flatMap(x => x.src))])}</p></div>
+      <p class="src">Sources: ${srcLinks([...new Set([...t.good, ...t.close, ...t.avoid].flatMap(x => x.src))])}</p></div>
     <div class="card"><h3>Retraining options</h3>${rt.length ? rt.map(o => `<div class="rt"><div class="rr"><span><b>${o.code}</b> ${esc(o.best.r.name)} <span class="verdict v-${o.verdict[0]}">${o.verdict}</span></span><div class="trk"><i style="width:${barW(o.best.v)}%"></i></div><b>${Math.round(o.best.v)}</b></div>
       <p class="note">${[...o.pros.map(x => '+ ' + x), ...o.cons.map(x => '− ' + x)].map(esc).join(' · ')}</p></div>`).join('') : '<p class="note">No other position where his attributes fit a role nearly as well as his current best.</p>'}
       <details><summary>What makes a retrain work</summary><ul>${RETRAIN.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>
