@@ -10,10 +10,11 @@ const VERSIONS = {
     roleSet: 'fm26',
     rolesNote: 'FM26 gives every player an in-possession and an out-of-possession role, each with one list of key attributes. Key attributes come from community databases built from the game; roles marked "community list" had no game-derived source and are less certain.',
     steps: [
-      'FM26 has no built-in export, so install the FM26 Player Export plugin (it needs BepInEx 6 and the Steam version on Windows).',
+      'FM26 has no built-in export, so install the FM26 Player Export plugin (Windows only). Its download already includes BepInEx 6: close FM26, then copy winhttp.dll, doorstop_config.ini and the BepInEx folder into the FM26 game folder, next to fm.exe.',
+      'Start FM26. The first start with BepInEx takes a few extra minutes while it sets itself up.',
       'Download the FM squad lab view below and import it on your Squad screen or a Player Search (or set up a view yourself with the columns listed below).',
-      'Press Ctrl+P, or F9 to scroll through the whole list. Keep your hands off the mouse until it finishes.',
-      'Find the player_export_….csv file under Documents\\Sports Interactive\\Football Manager 26 and drop it here.'
+      'Select the players to export, then press F9 or Ctrl+P. Keep your hands off the mouse until it finishes scrolling. If the file comes out empty, press F8 and export again.',
+      'Find the newest file in Documents\\Sports Interactive\\Football Manager 26\\FM26PlayerExport by vinteset\\Exports CSV and drop it here.'
     ],
     link: ['FM26 Player Export plugin on FM Scout', 'https://www.fmscout.com/a-fm26-player-csv-export.html'],
     view: 'views/fm26-squad-lab.fmf'
