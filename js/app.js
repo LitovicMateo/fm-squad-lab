@@ -3,7 +3,7 @@
 /* ---------- state ---------- */
 const ui = Object.assign({formation: '4-2-3-1', slotRoles: {}, fam: true, kw: 3, pw: 1, out: [], edits: {}, impVer: DEFAULT_VERSION, impKind: 'squad', tags: [], short: {}, scout: null, youth: null}, store.get('ui', {}));
 const saveUI = () => store.set('ui', ui);
-const S = {tab: 'xi', sel: null, q: '', grp: 'ALL', sort: {k: 'fit', d: -1}, cmp: [], base: null, mgrp: 'MC', mnat: true, msort: null, redit: 'BPD', slot: null, all: false, arm: null, scq: '', scgrp: 'ALL', scup: false, scs: {k: 'gain', d: -1}, scall: false,
+const S = {tab: 'xi', sel: null, q: '', grp: 'ALL', sort: {k: 'fit', d: -1}, cmp: [], base: null, mgrp: 'MC', mnat: true, msort: null, redit: 'BPD', slot: null, all: false, arm: null, scq: '', scgrp: 'ALL', scup: false, scs: {k: 'gain', d: -1}, scall: false, wwho: 'squad', wf: 'all', wsort: {k: 'diff', d: -1},
   snaps: [...sampleSnaps(), ...store.get('snaps', [])], cur: store.get('cur', 'sample-mid')};
 const saveSnaps = () => store.set('snaps', S.snaps.filter(s => !s.sample));
 let DATA = null, SCOUT = null, YOUTH = null, VER = DEFAULT_VERSION, ROLES = [], RB = {}, PHASED = false;
@@ -768,6 +768,145 @@ function renderU19() {
     <p class="note">The best first-team slot is where they score highest against the player who starts there now. Close to the first team: within 5 points. Needs games: 18 or older and 10 or more points behind, so a loan may help them develop.${hasG ? ` Attribute change is the total gained since the earlier export: ${bs ? `${esc(bs.label)} for senior players` : ''}${bs && yb ? ', ' : ''}${yb ? `${esc(yb.label)} for the youth team` : ''}.` : ''}</p>${hint}`;
 }
 
+/* ---------- salaries ---------- */
+/* Fair wage: what this squad pays for a player's level, age and position.
+   Fitted on the squad's own wages: log(wage) against best-role fit, age, age squared, goalkeeper
+   (and ability stars when the export has trustworthy ones), with outliers dropped and refitted. */
+const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
+const dotp = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+function solveLin(A, b) {
+  const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]];
+    if (Math.abs(M[c][c]) < 1e-12) return null;
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+  }
+  return M.map((r, i) => r[n] / r[i]);
+}
+/* Ridge regression; the intercept (first column) is not penalised */
+function ridge(X, y, lam) {
+  const k = X[0].length, A = Array.from({length: k}, () => new Array(k).fill(0)), b = new Array(k).fill(0);
+  X.forEach((x, n) => { for (let i = 0; i < k; i++) { b[i] += x[i] * y[n]; for (let j = 0; j < k; j++) A[i][j] += x[i] * x[j]; } });
+  for (let i = 1; i < k; i++) A[i][i] += lam;
+  return solveLin(A, b);
+}
+function wageModel(ps) {
+  const W = ps.filter(p => p.wageN > 0 && rolesFor(p)[0]);
+  if (W.length < 8) return null;
+  const floor = median(W.map(p => p.wageN)) * .05;
+  const useAb = W.every(p => p.ab != null);
+  const feat = p => { const a = (Math.min(38, Math.max(16, p.ageN ?? 26)) - 26) / 5, q = (rolesFor(p)[0].v - 65) / 10; return [1, q, a, a * a, p.gk ? 1 : 0, ...(useAb ? [p.ab - 3] : [])]; };
+  let set = W.filter(p => p.wageN >= floor), beta = null;
+  for (let it = 0; it < 4; it++) {
+    if (set.length < 8) return null;
+    beta = ridge(set.map(feat), set.map(p => Math.log(p.wageN)), 1);
+    if (!beta) return null;
+    const res = set.map(p => Math.log(p.wageN) - dotp(beta, feat(p)));
+    const sd = Math.sqrt(res.reduce((a, r) => a + r * r, 0) / Math.max(1, res.length - beta.length));
+    const keep = set.filter((p, i) => Math.abs(res[i]) <= 2.5 * sd);
+    if (keep.length === set.length || keep.length < 8) break;
+    set = keep;
+  }
+  const res = set.map(p => Math.log(p.wageN) - dotp(beta, feat(p)));
+  const smear = res.reduce((a, r) => a + Math.exp(r), 0) / res.length;
+  return {fair: p => rolesFor(p)[0] ? Math.exp(dotp(beta, feat(p))) * smear : null, floor, n: set.length, useAb};
+}
+/* Show money the way the export did: per year or per week, in its currency */
+function wageUnit(ps) {
+  const s = ps.map(p => p.wage).filter(Boolean), pa = s.filter(x => /p\/?a|per annum|\/yr|a year/i.test(x)).length > s.length / 2;
+  const cur = (s.join('').match(/[€£$¥₩₽]|R\$|kr|CHF/) || ['€'])[0];
+  return {k: pa ? 52 : 1, lab: pa ? 'p/a' : 'p/w', cur};
+}
+const fmtMoney = (v, u) => { const x = Math.abs(v), t = x >= 1e6 ? `${r1d(x / 1e6)}M` : x >= 1e4 ? `${Math.round(x / 1e3)}K` : x >= 1e3 ? `${r1d(x / 1e3)}K` : `${Math.round(x)}`; return `${v < 0 ? '−' : ''}${u.cur}${t}`; };
+function wageVerdict(ratio, scout) {
+  if (ratio >= 1.5) return [scout ? 'Well above your structure' : 'Overpaid', 'O'];
+  if (ratio >= 1.2) return [scout ? 'Above your structure' : 'Slightly overpaid', 'o'];
+  if (ratio <= 1 / 1.5) return [scout ? 'Well below your structure' : 'Underpaid', 'U'];
+  if (ratio <= 1 / 1.2) return [scout ? 'Below your structure' : 'Slightly underpaid', 'u'];
+  return [scout ? 'In line' : 'Fair', 'F'];
+}
+const WCLS = {O: 'over', o: 'over', U: 'under', u: 'under', F: 'fair', N: 'fair'};
+
+function wageChart(rows, u, scout) {
+  const pts = rows.filter(r => r.fair && !r.basic);
+  if (pts.length < 3) return '<p class="note">Not enough wages to draw the chart.</p>';
+  const W = 560, H = 380, m = {l: 62, r: 14, t: 12, b: 46}, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const L = v => Math.log10(v * u.k), all = pts.flatMap(r => [L(r.fair), L(r.p.wageN)]);
+  const lo = Math.min(...all) - .1, hi = Math.max(...all) + .1;
+  const sx = l => m.l + (l - lo) / (hi - lo) * pw, sy = l => m.t + ph - (l - lo) / (hi - lo) * ph;
+  const ticks = [];
+  for (let e = Math.floor(lo); e <= Math.ceil(hi); e++) for (const f of [1, 2, 5]) { const l = Math.log10(f) + e; if (l >= lo && l <= hi) ticks.push(l); }
+  const o = Math.log10(1.2);
+  const band = [[lo, lo + o], [hi, hi + o], [hi, hi - o], [lo, lo - o]].map(([a, b]) => `${sx(a).toFixed(1)},${sy(b).toFixed(1)}`).join(' ');
+  // name the two biggest overpays and underpays in money, the same players listed beside the chart
+  const gap = r => r.p.wageN - r.fair, lab = new Set([...[...pts].filter(r => gap(r) > 0 && r.v[1] !== 'F').sort((a, b) => gap(b) - gap(a)).slice(0, 2), ...[...pts].filter(r => gap(r) < 0 && r.v[1] !== 'F').sort((a, b) => gap(a) - gap(b)).slice(0, 2)].map(r => r.p));
+  return `<svg class="wchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Actual wage against fair wage for each player; points above the diagonal are paid more than their fair wage">
+    <defs><clipPath id="wclip"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath></defs>
+    ${ticks.map(l => `<line class="grid" x1="${m.l}" x2="${m.l + pw}" y1="${sy(l)}" y2="${sy(l)}"/><line class="grid" y1="${m.t}" y2="${m.t + ph}" x1="${sx(l)}" x2="${sx(l)}"/>
+      <text class="tick" x="${m.l - 8}" y="${sy(l) + 4}" text-anchor="end">${fmtMoney(10 ** l, u)}</text><text class="tick" x="${sx(l)}" y="${m.t + ph + 18}" text-anchor="middle">${fmtMoney(10 ** l, u)}</text>`).join('')}
+    <g clip-path="url(#wclip)"><polygon class="band" points="${band}"/><line class="diag" x1="${sx(lo)}" y1="${sy(lo)}" x2="${sx(hi)}" y2="${sy(hi)}"/></g>
+    <text class="corner" x="${m.l + 8}" y="${m.t + 18}">${scout ? 'Earn more than your structure pays' : 'Paid more than fair'}</text>
+    <text class="corner" x="${m.l + pw - 8}" y="${m.t + ph - 10}" text-anchor="end">${scout ? 'Earn less than your structure pays' : 'Paid less than fair'}</text>
+    <text class="axt" x="${m.l + pw / 2}" y="${H - 6}" text-anchor="middle">Fair wage (${u.lab})</text>
+    <text class="axt" transform="translate(14 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle">Actual wage (${u.lab})</text>
+    ${pts.map(r => { const x = sx(L(r.fair)), y = sy(L(r.p.wageN)); return `<g class="wd" tabindex="0" data-tip="${esc(JSON.stringify([r.p.name, fmtMoney(r.p.wageN * u.k, u), fmtMoney(r.fair * u.k, u), r.v[0], u.lab]))}"><circle r="12" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" fill="transparent"/><circle class="wdot ${WCLS[r.v[1]]}" r="5" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}"/>${lab.has(r.p) ? `<text class="dl" x="${(x + (x > m.l + pw * .75 ? -9 : 9)).toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${x > m.l + pw * .75 ? 'end' : 'start'}">${esc(short(r.p.name))}</text>` : ''}</g>`; }).join('')}
+  </svg>`;
+}
+
+function renderWages() {
+  const who = S.wwho === 'scout' && SCOUT ? 'scout' : 'squad', scout = who === 'scout';
+  $('#wg-who').innerHTML = `<option value="squad">Your squad</option>${SCOUT ? `<option value="scout"${scout ? ' selected' : ''}>Scouting list</option>` : ''}`;
+  $('#wg-f').value = S.wf;
+  const model = wageModel(DATA.players), u = wageUnit(DATA.players);
+  const empty = t => { $('#wg-h').textContent = 'Salaries'; $('#wg-sub').innerHTML = ''; $('#wg-chart').innerHTML = ''; $('#wg-side').innerHTML = ''; $('#wg-body').innerHTML = `<p class="note">${t}</p>`; };
+  if (!DATA.info.meta.has('wage')) return empty('This export has no wage column. Add Wage (or Salary) to your FM view and export again.');
+  if (!model) return empty('Fewer than 8 players have a wage, so there is not enough to judge what is fair.');
+  const P = scout ? SCOUT.players : DATA.players;
+  const rows = P.filter(p => p.wageN != null).map(p => {
+    const fair = model.fair(p), basic = !scout && p.wageN < model.floor, ratio = fair ? p.wageN / fair : null;
+    return {p, fair, basic, ratio, v: basic ? ['Youth or basic contract', 'N'] : ratio ? wageVerdict(ratio, scout) : ['No role data', 'N'], fit: rolesFor(p)[0]};
+  });
+  const judged = rows.filter(r => !r.basic && r.ratio), over = judged.filter(r => r.v[1] === 'O' || r.v[1] === 'o'), under = judged.filter(r => r.v[1] === 'U' || r.v[1] === 'u');
+  const bill = DATA.players.reduce((a, p) => a + (p.wageN || 0), 0);
+  if (scout) {
+    $('#wg-h').textContent = `${judged.length} scouted players against your wage structure`;
+    $('#wg-sub').innerHTML = `${over.length} earn more than your club pays for their level and age, ${under.length} earn less, so they may be easier to afford. Fair wage is what your squad's wage structure pays for that level, age and position.`;
+  } else {
+    $('#wg-h').textContent = `Wage bill ${fmtMoney(bill * u.k, u)} ${u.lab}`;
+    $('#wg-sub').innerHTML = `Of ${judged.length} players on full contracts, <b>${over.length}</b> look overpaid and <b>${under.length}</b> underpaid for their level, age and position${rows.length > judged.length ? ` (${rows.length - judged.length} on youth or basic contracts left out)` : ''}.`;
+  }
+  $('#wg-chart').innerHTML = `<div class="wlegend"><span><i class="wdot over"></i>${scout ? 'Above your structure' : 'Overpaid'}</span><span><i class="wdot fair"></i>${scout ? 'In line' : 'Fair'}</span><span><i class="wdot under"></i>${scout ? 'Below your structure' : 'Underpaid'}</span><span><i class="wband"></i>Within 20% of fair</span></div>${wageChart(rows, u, scout)}<div class="wtip" id="wg-tip" hidden></div>`;
+  const by = (L, f) => [...L].sort(f).slice(0, 5);
+  const line = (r, i) => `<div class="rr${i === 0 ? ' first' : ''}" style="grid-template-columns:minmax(0,1fr) auto"><span><button class="lnk" data-p="${esc(pk(r.p))}">${esc(r.p.name)}</button><small class="mut" style="display:block;font-size:13px">${fmtMoney(r.p.wageN * u.k, u)} against fair ${fmtMoney(r.fair * u.k, u)}</small></span><b>${r.ratio >= 1 ? '+' : '−'}${fmtMoney(Math.abs(r.p.wageN - r.fair) * u.k, u)}</b></div>`;
+  const big = by(over, (a, b) => (b.p.wageN - b.fair) - (a.p.wageN - a.fair)), cheap = by(under, (a, b) => (b.fair - b.p.wageN) - (a.fair - a.p.wageN));
+  $('#wg-side').innerHTML = `<div class="card"><h3>${scout ? 'Earn most above your structure' : 'Biggest overpays'}</h3>${big.length ? big.map(line).join('') : '<p class="note">None.</p>'}</div>
+    <div class="card"><h3>${scout ? 'Most affordable for their level' : 'Best value'}</h3>${cheap.length ? cheap.map(line).join('') : '<p class="note">None.</p>'}</div>`;
+
+  const f = S.wf, L = rows.filter(r => f === 'all' || (f === 'over' ? over.includes(r) : f === 'under' ? under.includes(r) : true));
+  const K = {name: r => r.p.name.toLowerCase(), age: r => r.p.ageN, fit: r => r.fit?.v, wage: r => r.p.wageN, fair: r => r.fair, diff: r => r.basic ? null : r.ratio, exp: r => r.p.expK, value: r => r.p.valueN};
+  const k = K[S.wsort.k] || K.diff, d = S.wsort.d;
+  L.sort((a, b) => { const x = k(a), y = k(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * d; });
+  const mi = (scout ? SCOUT : DATA).info.meta;
+  const cols = [['name', 'Player'], ['', 'Position'], ['age', 'Age', 'age'], ['fit', 'Best role'], ['wage', `Wage (${u.lab})`], ['fair', `Fair wage (${u.lab})`], ['diff', 'Difference'], ['', 'Verdict'], ['exp', 'Expires', 'expires'], ['value', 'Value', 'value']].filter(c => !c[2] || mi.has(c[2]));
+  const cellOf = (c, r) => {
+    const p = r.p;
+    switch (c) {
+      case 'Player': return `<button class="lnk" data-p="${esc(pk(p))}">${esc(p.name)}</button>`;
+      case 'Position': return esc(p.posStr || '');
+      case 'Age': return esc(p.age || '');
+      case 'Best role': return r.fit ? `<span class="fit ${fc(r.fit.v)}">${Math.round(r.fit.v)}</span> ${esc(r.fit.r.name)}` : '–';
+      case 'Difference': return r.basic || !r.ratio ? '–' : `${r.ratio >= 1 ? '+' : '−'}${fmtMoney(Math.abs(p.wageN - r.fair) * u.k, u)} <span class="mut">(${r.ratio >= 1 ? '+' : '−'}${Math.round(Math.abs(r.ratio - 1) * 100)}%)</span>`;
+      case 'Verdict': return `<span class="verdict w-${WCLS[r.v[1]]}">${r.v[0]}</span>`;
+      case 'Expires': return esc(p.expires || '');
+      case 'Value': return esc(p.value || '');
+      default: return c.startsWith('Wage') ? fmtMoney(p.wageN * u.k, u) : r.fair && !r.basic ? fmtMoney(r.fair * u.k, u) : '–';
+    }
+  };
+  $('#wg-body').innerHTML = `<div class="scroll"><table id="wg-t"><thead><tr>${cols.map(([k, l]) => `<th>${k ? `<button data-wsort="${k}"${S.wsort.k === k ? ` aria-sort="${d > 0 ? 'ascending' : 'descending'}"` : ''}>${l}${S.wsort.k === k ? (d > 0 ? ' ▲' : ' ▼') : ''}</button>` : l}</th>`).join('')}</tr></thead><tbody>${L.map(r => `<tr>${cols.map(c => `<td>${cellOf(c[1], r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <p class="note">Fair wage is estimated from your own squad: what it pays players of the same best-role fit, age and position${model.useAb ? ' and star rating' : ''} (fitted on ${model.n} players). Overpaid means 20% or more above that, well overpaid 50% or more. It cannot see reputation, squad status promises, or when the contract was signed, so treat it as a guide for renewals and sales. ${scout ? 'Scouted wages are what their current club pays.' : 'Youth and basic contracts (under 5% of the median wage) are left out.'}</p>`;
+}
+
 /* ---------- development ---------- */
 function renderGrowth() {
   const others = growthOthers();
@@ -876,8 +1015,8 @@ async function copyText(text) {
 }
 
 /* ---------- shell ---------- */
-const TABS = ['xi', 'tactics', 'squad', 'u19', 'scout', 'player', 'matrix', 'compare', 'growth', 'roles', 'import'];
-const R = {xi: renderXI, tactics: renderTactics, squad: renderSquad, u19: renderU19, scout: renderScout, player: renderPlayer, matrix: renderMatrix, compare: renderCompare, growth: renderGrowth, roles: renderRoles, import: renderImport};
+const TABS = ['xi', 'tactics', 'squad', 'wages', 'u19', 'scout', 'player', 'matrix', 'compare', 'growth', 'roles', 'import'];
+const R = {xi: renderXI, tactics: renderTactics, squad: renderSquad, wages: renderWages, u19: renderU19, scout: renderScout, player: renderPlayer, matrix: renderMatrix, compare: renderCompare, growth: renderGrowth, roles: renderRoles, import: renderImport};
 function render() {
   const cur = S.snaps.find(s => s.id === S.cur);
   $('#ds').innerHTML = squadSnaps().map(s => `<option value="${esc(s.id)}"${s.id === S.cur ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
@@ -919,6 +1058,7 @@ document.addEventListener('click', async e => {
   if ((el = t.closest('[data-ds]'))) { setData(el.dataset.ds); return; }
   if ((el = t.closest('[data-yshow]'))) { ui.youth = el.dataset.yshow; saveUI(); pickYouth(); go('u19'); return; }
   if ((el = t.closest('[data-scshow]'))) { ui.scout = el.dataset.scshow; saveUI(); pickScout(); go('scout'); return; }
+  if ((el = t.closest('[data-wsort]'))) { const k = el.dataset.wsort; S.wsort = S.wsort.k === k ? {k, d: -S.wsort.d} : {k, d: ['name', 'exp', 'age'].includes(k) ? 1 : -1}; renderWages(); return; }
   if ((el = t.closest('[data-scs]'))) { const k = el.dataset.scs; S.scs = S.scs.k === k ? {k, d: -S.scs.d} : {k, d: ['name', 'pos', 'exp', 'club', 'age'].includes(k) ? 1 : -1}; renderScout(); return; }
   if ((el = t.closest('[data-scmp]'))) { S.cmp = JSON.parse(el.dataset.scmp); go('compare'); return; }
   if ((el = t.closest('[data-del]'))) {
@@ -957,6 +1097,8 @@ document.addEventListener('change', e => {
   else if (id === 'imp-kind') { ui.impKind = t.value; saveUI(); }
   else if (id === 'u19-list') { ui.youth = t.value; saveUI(); pickYouth(); renderU19(); }
   else if (id === 'sc-list') { ui.scout = t.value; S.scall = false; saveUI(); pickScout(); renderScout(); }
+  else if (id === 'wg-who') { S.wwho = t.value; renderWages(); }
+  else if (id === 'wg-f') { S.wf = t.value; renderWages(); }
   else if (id === 'sc-grp') { S.scgrp = t.value; renderScout(); }
   else if (id === 'sc-up') { S.scup = t.checked; renderScout(); }
   else if (id === 'xi-f') { ui.formation = t.value; S.slot = null; saveUI(); renderXI(); }
@@ -978,6 +1120,19 @@ document.addEventListener('input', e => {
   if (e.target.id === 'sq-q') { S.q = e.target.value; renderSquad(); }
   else if (e.target.id === 'sc-q') { S.scq = e.target.value; const pos = e.target.selectionStart; renderScout(); e.target.setSelectionRange?.(pos, pos); }
 });
+/* Wage chart tooltip */
+const wTip = e => {
+  const g = e.target.closest?.('#wg-chart .wd'), tip = $('#wg-tip');
+  if (!tip) return;
+  if (!g) { if (e.type !== 'pointerover' || !e.target.closest?.('#wg-chart')) tip.hidden = true; return; }
+  const [n, w, f, v, l] = JSON.parse(g.dataset.tip), box = $('#wg-chart').getBoundingClientRect(), r = g.getBoundingClientRect();
+  tip.innerHTML = `<b>${esc(n)}</b><span>Wage ${esc(w)} ${esc(l)}</span><span>Fair ${esc(f)} ${esc(l)}</span><span>${esc(v)}</span>`;
+  tip.hidden = false;
+  const x = r.left - box.left + r.width / 2, y = r.top - box.top;
+  tip.style.left = Math.min(box.width - 190, Math.max(0, x - 90)) + 'px'; tip.style.top = Math.max(0, y - 92) + 'px';
+};
+['pointerover', 'focusin'].forEach(ev => document.addEventListener(ev, wTip));
+document.addEventListener('pointerout', e => { if (e.target.closest?.('#wg-chart .wd') && !e.relatedTarget?.closest?.('#wg-chart .wd')) { const t = $('#wg-tip'); if (t) t.hidden = true; } });
 const drop = $('#drop');
 ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));

@@ -61,6 +61,8 @@ const OUTTECH = ['Cor','Cro','Dri','Fin','Fre','Hea','Lon','LTh','Mar','Pen','Tc
 
 function genBase(list = SAMPLE, seed = 2026) {
   const R = rng(seed), ri = (a, b) => a + Math.floor(R() * (b - a + 1));
+  const RW = rng(seed + 7); // wages get their own noise, so the attributes stay the same
+  const PAY = {'Piotr Zelenka': 2.3, 'Kwame Asante-Lyle': 1.9, 'Hugo Marrero': 1.5, 'Sami Haddad': .45, 'Noah Vestergaard': .55, 'Tiago Serrano': .6};
   const fv = v => v < 1 ? `€${Math.round(v * 1000)}K` : `€${v < 10 ? Math.round(v * 10) / 10 : Math.round(v)}M`;
   return list.map(([name, nation, age, pos, q, hi, lo, pers, foot, club]) => {
     const c = [...parsePos(pos)][0], gk = c === 'GK';
@@ -83,7 +85,7 @@ function genBase(list = SAMPLE, seed = 2026) {
     }
     const stars = Math.max(.5, Math.min(5, Math.round(q - 6) / 2));
     const pot = Math.min(5, stars + (age <= 20 ? 1.5 : age <= 23 ? 1 : age <= 25 ? .5 : 0));
-    const wk = Math.round(2 ** (q / 2.2)), val = 2 ** ((q - 8) / 1.4) * (age <= 23 ? 1.4 : age >= 30 ? .5 : 1);
+    const wk = Math.max(1, Math.round(2 ** (q / 2.2) * (PAY[name] || .8 + RW() * .45))), val = 2 ** ((q - 8) / 1.4) * (age <= 23 ? 1.4 : age >= 30 ? .5 : 1);
     return {name, club, nation, age, pos, stars, pot, pers, foot, value: `${fv(val * .85)} - ${fv(val * 1.15)}`, wage: `€${(wk * 1000).toLocaleString('en-US')} p/w`, exp: `30/6/${2027 + ri(0, 4)}`, a};
   });
 }
