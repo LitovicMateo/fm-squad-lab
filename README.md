@@ -9,7 +9,7 @@ A squad analysis tool for Football Manager exports. Drop in a player export and 
 - **Scouting**: import a scouting export (a Player Search or shortlist) beside your squad. Each scouted player is scored in every slot of your Best XI and compared with your starter there. Tick players to see your Best XI with them in it, open them on the Player tab, or compare them with your current options.
 - **Player**: attribute radar, best roles in and out of possession, colour-coded attributes, traits worth training or training out, and which new positions he could realistically retrain for (age, room to grow, how close the position is).
 - **Role matrix**: every player against every role in an area of the pitch.
-- **Compare**: up to three players side by side.
+- **Compare**: up to three players side by side, from your squad, youth team or scouting list, with a written scouting report: each player's profile, strengths and concerns, head to head by area, the biggest gaps, who suits which role, and a verdict.
 - **Development**: attribute changes between two exports of the same squad.
 - **Role editor**: change which attributes count for each role.
 

@@ -74,6 +74,8 @@ const allRoles = (p, phase) => ROLES.filter(r => ofPhase(r, phase) && isGKRole(r
 const fc = v => v == null ? 'a0' : v >= 75 ? 'a4' : v >= 65 ? 'a3' : v >= 55 ? 'a2' : 'a1';
 const ac = v => v == null ? 'a0' : v >= 16 ? 'a4' : v >= 11 ? 'a3' : v >= 6 ? 'a2' : 'a1';
 const barW = v => Math.max(3, Math.min(100, (v - 30) / 60 * 100));
+/* Lower case without accents, so a search for "cop" finds Čop and "dikic" finds Đikić */
+const fold = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đð]/g, 'd').replace(/ł/g, 'l').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/ß/g, 'ss').replace(/ı/g, 'i').replace(/þ/g, 'th');
 const short = n => { if (n.startsWith('#')) return n; const w = n.split(' '); return w.length > 1 ? w.slice(1).join(' ') : n; };
 const stars = v => v == null ? '–' : v > 5 ? String(v) : `${v} ★`;
 const available = () => DATA.players.filter(p => !ui.out.includes(p.name));
@@ -172,8 +174,8 @@ function renderSquad() {
   $('#sq-h').textContent = `${P.length} players` + (ages.length ? `, average age ${(ages.reduce((a, b) => a + b) / ages.length).toFixed(1)}` : '');
   $('#sq-sub').innerHTML = (thin.length ? `Thin at <b>${thin.join(', ')}</b>: one natural player or none. ` : '') + (yk.length ? `<b>${ys[yk[0]].length}</b> contract${ys[yk[0]].length > 1 ? 's' : ''} end in ${yk[0]}.` : '');
   $('#sq-q').value = S.q; $('#sq-grp').value = S.grp;
-  const q = S.q.trim().toLowerCase();
-  const L = P.filter(p => (!q || [p.name, p.posStr, p.nation, p.club].some(v => (v || '').toLowerCase().includes(q))) && (S.grp === 'ALL' || GRP[S.grp](p)));
+  const q = fold(S.q.trim());
+  const L = P.filter(p => (!q || [p.name, p.posStr, p.nation, p.club].some(v => fold(v).includes(q))) && (S.grp === 'ALL' || GRP[S.grp](p)));
   const K = {name: p => p.name.toLowerCase(), pos: posOrder, age: p => p.ageN, fit: p => rolesFor(p)[0]?.v, ab: p => p.ab, pt: p => p.pt, value: p => p.valueN, wage: p => p.wageN, exp: p => p.expK};
   const k = K[S.sort.k] || K.fit, d = S.sort.d;
   L.sort((a, b) => { const x = k(a), y = k(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * d; });
@@ -431,6 +433,109 @@ function renderMatrix() {
 }
 
 /* ---------- compare ---------- */
+/* ---------- scouting report (Compare tab) ---------- */
+/* Written from the numbers: profile per player, head to head by area, role by role, and a verdict */
+const WORD = v => v >= 16 ? 'excellent' : v >= 13 ? 'good' : v >= 10 ? 'decent' : v >= 7 ? 'limited' : 'poor';
+const SETP = ['Cor', 'Fre', 'Pen', 'LTh', 'Ecc', 'Pun', 'Thr'];
+const GK_REL = ['Ant', 'Bra', 'Cmp', 'Cnt', 'Dec', 'Det', 'Lea', 'Pos', 'Tea', 'Wor', ...PHYS];
+const relAttrs = p => [...new Set(p.gk ? [...GKG, ...GK_REL] : OUT)].filter(k => !SETP.includes(k) && p.a[k] != null);
+const listAnd = a => a.length <= 1 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+const art = s => (/^[aeiou]/i.test(s) ? 'an ' : 'a ') + s;
+const lc = s => s.toLowerCase();
+const edge = d => d >= 3 ? 'clearly ahead' : d >= 1.5 ? 'ahead' : d >= .5 ? 'slightly ahead' : null;
+const r1d = v => Math.round(v * 10) / 10;
+const AXP = {Aerial: 'aerial duels', Attacking: 'attacking output', Physical: 'physical presence', Mental: 'mentality', Organising: 'organising the defence', Distribution: 'distribution', 'Shot stopping': 'shot stopping'};
+const axWord = n => AXP[n] || lc(n);
+const BADP = /temperamental|unambitious|slack|casual|low self-belief|spineless|mercenary|unsporting|low determination|fickle/i;
+
+function profileHTML(p, xi) {
+  const nm = esc(short(p.name)), rl = rolesFor(p), top = rl[0], oop = PHASED ? rolesFor(p, 'oop')[0] : null;
+  const rel = relAttrs(p);
+  const strong = [...rel].sort((a, b) => p.a[b] - p.a[a]).filter(k => p.a[k] >= 13).slice(0, 4);
+  const keyWeak = top ? top.r.key.filter(k => p.a[k] != null && p.a[k] <= 9 && !SETP.includes(k)).sort((a, b) => p.a[a] - p.a[b]).slice(0, 3) : [];
+  const weak = keyWeak.length ? keyWeak : [...rel].sort((a, b) => p.a[a] - p.a[b]).filter(k => p.a[k] <= 8).slice(0, 2);
+  const at = k => `${lc(FULL[k])} (${r1(p.a[k])})`;
+  const meta = [p.age && `${p.age}`, p.posStr, p.club, p.scout ? 'scouted' : p.youth ? 'youth team' : null].filter(Boolean).map(esc).join(', ');
+  const s = [];
+  s.push(`<b>${esc(p.name)}</b>${meta ? ` (${meta})` : ''}${top ? ` is best used as ${art(lc(esc(top.r.name)))} (${Math.round(top.v)})${oop ? `, and out of possession as ${art(lc(esc(oop.r.name)))} (${Math.round(oop.v)})` : ''}` : ''}.`);
+  s.push(strong.length ? `Stand-out qualities: ${listAnd(strong.map(k => `${WORD(p.a[k])} ${at(k)}`))}.` : 'No attribute stands out above 12.');
+  if (weak.length) s.push(keyWeak.length ? `For that role, ${listAnd(weak.map(at))} ${weak.length > 1 ? 'are concerns' : 'is a concern'}.` : `Weakest ${weak.length > 1 ? 'areas' : 'area'}: ${listAnd(weak.map(at))}.`);
+  if (!p.gk && p.a.Acc != null && p.a.Pac != null && p.a.Acc <= 9 && p.a.Pac <= 9 && !weak.includes('Pac') && !weak.includes('Acc')) s.push('Lacks pace, so is better kept out of open races.');
+  const ment = ['Det', 'Wor', 'Tea', 'Dec', 'Cmp'].map(k => p.a[k]).filter(v => v != null), mv = ment.length ? ment.reduce((a, b) => a + b) / ment.length : null;
+  if (mv != null && mv >= 14) s.push('Mentally strong: determination, work rate, teamwork, decisions and composure are all high.');
+  else if (mv != null && mv <= 9.5) s.push(`Mentality is a question mark (average ${r1d(mv)} across determination, work rate, teamwork, decisions and composure).`);
+  if (p.personality && PRO.test(p.personality)) s.push(`${esc(p.personality)} personality, ${p.ageN != null && p.ageN > 23 ? 'a good influence on younger players' : 'which helps development'}.`);
+  else if (p.personality && BADP.test(p.personality)) s.push(`${esc(p.personality)} personality is a warning sign for the dressing room and development.`);
+  if (p.ageN != null && p.ageN <= 21) s.push('Still young enough to improve a lot with playing time and training.');
+  else if (p.ageN != null && p.ageN >= 31 && !p.gk) s.push('At this age, expect pace and stamina to start falling.');
+  if (p.ab != null) s.push(`Rated ${stars(p.ab)} now${p.pt != null ? ` with ${stars(p.pt)} potential` : ''}.`);
+  const money = [p.value && `valued at ${esc(p.value)}`, p.wage && `earning ${esc(p.wage)}`, p.expires && `with a contract to ${esc(p.expires)}`].filter(Boolean);
+  if (money.length) { const t = money.join(', '); s.push(t[0].toUpperCase() + t.slice(1) + '.'); }
+  const here = xi.slots.find(x => x.p === p);
+  if (here) s.push(`Starts in your Best XI at ${here.code} (${Math.round(here.s)}).`);
+  else if (!p.gk || xi.slots.some(x => x.code === 'GK')) {
+    const o = slotFits(p, xi)[0];
+    if (o) s.push(`${p.scout || p.youth ? 'Best slot in your Best XI' : 'Not in your Best XI; best option'}: ${o.s.code} ${roleLabel(o.s.role)} (${Math.round(o.v)}, ${signed(o.gain)} against ${o.s.p ? esc(o.s.p.name) : 'nobody'}).`);
+  }
+  return `<p>${s.join(' ')}</p>`;
+}
+
+function reportHTML(ps) {
+  const xi = computeXI(), nm = p => esc(short(p.name)), mix = ps.some(p => p.gk) && !ps.every(p => p.gk);
+  const cand = [...new Set(ps.flatMap(p => rolesFor(p).slice(0, 3).map(o => o.r.id)))].map(id => RB[id]);
+  const roleFits = cand.map(r => ({r, v: ps.map(p => fit(p, r) ?? 0)}));
+  const common = [...roleFits].sort((a, b) => Math.min(...b.v) - Math.min(...a.v))[0];
+  let lede = '', sec = '';
+  if (mix) lede = 'A goalkeeper and outfield players cannot be compared like for like, so this report covers each player on their own.';
+  else if (common) {
+    const ord = ps.map((p, i) => ({p, v: common.v[i]})).sort((a, b) => b.v - a.v), d = ord[0].v - ord[1].v, rn = lc(esc(common.r.name));
+    lede = d < 1.5 ? `${listAnd(ps.map(nm))} are closely matched as ${art(rn)} (${ord.map(o => `${nm(o.p)} ${Math.round(o.v)}`).join(', ')}), so the choice comes down to profile, age and cost.`
+      : `As ${art(rn)}, ${nm(ord[0].p)} is the better fit now (${ord.map(o => `${nm(o.p)} ${Math.round(o.v)}`).join(', ')}).`;
+    const lead = ord[0].p;
+    if (ps.every(p => p.pt != null)) {
+      const hi = [...ps].sort((a, b) => b.pt - a.pt || (a.ageN ?? 99) - (b.ageN ?? 99))[0];
+      if (hi !== lead && hi.pt > lead.pt) lede += ` ${nm(hi)} has the higher ceiling (${stars(hi.pt)} potential against ${stars(lead.pt)}).`;
+    } else {
+      const young = ps.filter(p => p.ageN != null).sort((a, b) => a.ageN - b.ageN)[0];
+      if (young && young !== lead && lead.ageN - young.ageN >= 4) lede += ` ${nm(young)} is ${lead.ageN - young.ageN} years younger, with more time to improve.`;
+    }
+
+    // head to head by area
+    const AX = ps[0].gk ? GK_AX : OUT_AX;
+    const h2h = AX.map(([name, ks]) => { const o = ps.map(p => ({p, v: axv(p, ks)})).sort((a, b) => b.v - a.v); return {name, o, d: o[0].v - o[1].v}; });
+    sec += `<h4>Head to head</h4><ul class="adv">${h2h.map(h => { const e = edge(h.d); return `<li><b>${h.name}</b>: ${e ? `${nm(h.o[0].p)} ${e}` : 'level'} <span class="mut">(${h.o.map(x => `${nm(x.p)} ${r1d(x.v)}`).join(', ')})</span></li>`; }).join('')}</ul>`;
+    const rel = relAttrs(ps[0]);
+    const gaps = rel.map(k => { const v = ps.map(p => p.a[k]); return {k, v, g: Math.max(...v) - Math.min(...v)}; }).filter(x => x.v.every(v => v != null) && x.g >= 4).sort((a, b) => b.g - a.g).slice(0, 5);
+    if (gaps.length) sec += `<p><b>Biggest gaps:</b> ${gaps.map(x => `${lc(FULL[x.k])} <span class="mut">(${ps.map((p, i) => `${nm(p)} ${x.v[i]}`).join(', ')})</span>`).join('; ')}.</p>`;
+
+    // role by role
+    const byLead = new Map(), level = [];
+    roleFits.sort((a, b) => Math.max(...b.v) - Math.max(...a.v)).slice(0, 5).forEach(rf => {
+      const o = ps.map((p, i) => ({p, v: rf.v[i]})).sort((a, b) => b.v - a.v);
+      if (o[0].v - o[1].v < 1.5) level.push(lc(esc(rf.r.name)));
+      else byLead.set(o[0].p, [...(byLead.get(o[0].p) || []), lc(esc(rf.r.name))]);
+    });
+    const rr = [...byLead].map(([p, rs]) => `${nm(p)} is the better ${listAnd(rs)}`);
+    if (level.length) rr.push(`they are level as ${listAnd(level.map(art))}`);
+    if (rr.length) { const t = rr.join('; '); sec += `<p><b>Role by role:</b> ${t[0].toUpperCase() + t.slice(1)}.</p>`; }
+
+    // verdict
+    const v = [], pick = new Map();
+    h2h.filter(h => h.d >= 1).forEach(h => pick.set(h.o[0].p, [...(pick.get(h.o[0].p) || []), axWord(h.name)]));
+    [...pick].forEach(([p, as]) => v.push(as.length >= AX.length - 2 ? `${nm(p)} is the stronger player in ${as.length} of ${AX.length} areas.` : `Choose ${nm(p)} for ${listAnd(as)}.`));
+    if (ps.every(p => p.valueN != null)) {
+      const cheap = [...ps].sort((a, b) => a.valueN - b.valueN)[0], i = ps.indexOf(cheap), il = ps.indexOf(lead);
+      if (cheap !== lead && common.v[il] - common.v[i] <= 3 && lead.valueN >= cheap.valueN * 1.5) v.push(`${nm(cheap)} gives nearly the same fit for a much lower transfer value (${esc(cheap.value)} against ${esc(lead.value)}).`);
+    }
+    const exp = ps.filter(p => p.expK != null).sort((a, b) => a.expK - b.expK);
+    if (exp.length >= 2 && exp[0].expK < exp[1].expK) v.push(`${nm(exp[0])}'s contract ends first (${esc(exp[0].expires)}).`);
+    if (v.length) sec += `<h4>Verdict</h4><ul class="adv">${v.map(x => `<li>${x}</li>`).join('')}</ul>`;
+  }
+  return `<div class="card report" id="cmp-report" style="margin-top:16px"><div class="rhead"><h3>Scouting report</h3><span><button id="cmp-copy">Copy report</button> <span id="cmp-copy-ok" class="note" role="status"></span></span></div>
+    <p class="lede">${lede}</p>${ps.map(p => profileHTML(p, xi)).join('')}${sec}
+    <p class="note">Written from the exported attributes and your Best XI. It cannot see hidden attributes such as consistency or injury proneness.</p></div>`;
+}
+
 const CC = ['var(--c1)', 'var(--c2)', 'var(--c3)'];
 function renderCompare() {
   const P = DATA.players;
@@ -445,6 +550,7 @@ function renderCompare() {
   $('#cmp-body').innerHTML = `<div class="grid2"><div class="card">${radar(ps, sl.map(o => o.c))}</div>
     <div class="card"><h3>Role fit</h3><div class="scroll"><table>${head}<tbody>${rids.map(r => rowOf(`${r.ab} <span class="mut">${esc(r.name)}</span>`, ps.map(p => fit(p, r)), fc)).join('')}</tbody></table></div>
     <p class="note" style="margin-top:10px">Each player's top three roles. Outline marks the best.</p></div></div>
+    ${reportHTML(ps)}
     <div class="attrs">${groupsFor(gk).map(([g, L]) => `<div class="card"><h3>${g}</h3><div class="scroll"><table>${head}<tbody>${L.map(a => rowOf(FULL[a], ps.map(p => p.a[a]), ac)).join('')}</tbody></table></div></div>`).join('')}</div>`;
 }
 
@@ -521,7 +627,7 @@ function scoutVerdict(o, p) {
   if (o.depth > 0) return ['Better than the backup', 'P'];
   return ['No upgrade', 'U'];
 }
-const signed = v => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(Math.round(v))}`;
+const signed = v => { const r = Math.round(v); return `${r > 0 ? '+' : r < 0 ? '−' : '±'}${Math.abs(r)}`; };
 const gainCls = v => v >= 2 ? 'gain-up' : v <= -3 ? 'gain-dn' : 'mut';
 const slotTag = s => `<b>${s.code}</b> <span class="mut">${roleLabel(s.role)}</span>`;
 
@@ -562,8 +668,8 @@ function renderScout() {
       <p><button id="sc-clear">Clear shortlist</button></p>`;
   }
 
-  const q = S.scq.trim().toLowerCase();
-  const L = rows.filter(r => (!q || [r.p.name, r.p.posStr, r.p.nation, r.p.club].some(v => (v || '').toLowerCase().includes(q))) && (S.scgrp === 'ALL' || GRP[S.scgrp](r.p)) && (!S.scup || (r.o && r.o.gain >= -3)));
+  const q = fold(S.scq.trim());
+  const L = rows.filter(r => (!q || [r.p.name, r.p.posStr, r.p.nation, r.p.club].some(v => fold(v).includes(q))) && (S.scgrp === 'ALL' || GRP[S.scgrp](r.p)) && (!S.scup || (r.o && r.o.gain >= -3)));
   const K = {name: r => r.p.name.toLowerCase(), pos: r => posOrder(r.p), age: r => r.p.ageN, fit: r => r.o?.v, gain: r => r.o?.gain, value: r => r.p.valueN, wage: r => r.p.wageN, exp: r => r.p.expK, club: r => (r.p.club || '').toLowerCase()};
   const k = K[S.scs.k] || K.gain, d = S.scs.d;
   L.sort((a, b) => { const x = k(a), y = k(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * d; });
@@ -833,6 +939,7 @@ document.addEventListener('click', async e => {
   if (t.closest('#ro-reset')) { const r = RB[S.redit]; r.key = [...r.dk]; r.pref = [...r.dp]; delete edits()[r.id]; saveUI(); clearCache(); renderRoles(); return; }
   if (t.closest('#ro-resetall')) { ui.edits[roleSetKey()] = {}; ui.kw = 3; ui.pw = 1; saveUI(); loadRoles(VER); renderRoles(); return; }
   if (t.closest('#paste-go')) { const v = $('#paste').value; if (v.trim()) ingest(v, 'Pasted text', 'pasted'); return; }
+  if (t.closest('#cmp-copy')) { const ok = await copyText($('#cmp-report').innerText.replace(/Copy report\s*/, '').trim()); $('#cmp-copy-ok').textContent = ok ? 'Copied.' : 'Copy failed: select the text instead.'; return; }
   if (t.closest('#copy-cols')) { const ok = await copyText(viewText()); $('#copy-ok').textContent = ok ? 'Copied.' : 'Copy failed: select the list above instead.'; return; }
 });
 document.addEventListener('change', e => {

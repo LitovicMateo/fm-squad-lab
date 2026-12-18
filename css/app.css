@@ -169,3 +169,5 @@ dl.instr div{display:contents}dl.instr dt{color:var(--mut)}dl.instr dd{margin:0;
 .slot.new .dot{box-shadow:0 0 0 4px var(--c3),0 3px 0 #0003}
 .v-N{background:var(--line)}
 .gain-up{color:var(--c2);font-weight:700}.gain-dn{color:var(--acc);font-weight:700}
+.report p{margin:8px 0;max-width:80ch;line-height:1.5}.report h4{margin:16px 0 4px;font-size:16px}.report .lede{font-size:17px;font-weight:600}
+.rhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}.rhead h3{margin:0}
