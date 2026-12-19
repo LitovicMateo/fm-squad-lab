@@ -917,6 +917,9 @@ function posRolesHTML(p) {
 const xcol = (p, re) => { const k = Object.keys(p.x || {}).find(h => re.test(h.trim())); if (k == null) return null; const v = String(p.x[k]).trim(); return v === '' || v === '-' || /^n\/?a$/i.test(v) ? null : v; };
 const xnum = (p, re) => { const v = xcol(p, re); if (v == null) return null; const n = parseFloat(v.replace(',', '.')); return isNaN(n) ? null : n; };
 const hasCol = (ps, re) => ps.some(p => Object.keys(p.x || {}).some(h => re.test(h.trim())));
+/* FM's Inf column: short status codes such as Inj (injured), Ban (suspended), Unh (unhappy), Wnt (wanted by other clubs) */
+const infOf = p => new Set(String(p.inf || '').split(/[\s,\/]+/).map(c => c.toLowerCase()).filter(Boolean));
+const INF = {inj: 'injured', ban: 'suspended', sus: 'suspended', yel: 'close to a ban for yellow cards', unh: 'unhappy', wnt: 'wanted by other clubs', lst: 'transfer listed', loa: 'listed for loan'};
 const C_MOR = /^morale$/i, C_HAP = /playing time happiness|^happiness$/i, C_HIE = /^(hierarchy|squad hierarchy)$/i, C_APP = /^(appearances|apps)$/i, C_GLS = /^(goals|gls)$/i, C_AST = /^(assists|ast)$/i,
   C_RAT = /^(av(erage|g)?\.?\s*)?rat(ing)?$/i, C_POM = /^(player of the match|pom|potm)$/i, C_MIS = /games missed in a row/i, C_MIN = /^(minutes|mins|minutes played)$/i,
   C_SST = /^(squad status|playing time|agreed playing time)$/i, C_CON = /^(condition|fitness)$/i, C_SHP = /sharpness/i;
@@ -1060,9 +1063,12 @@ function renderRoom() {
     if (h?.bad) why.push(sd.k === 'starter' ? `${h.t} with his playing time although he starts in your Best XI: check he is actually getting those starts` : `${h.t} with his playing time: give him games, loan him or sell him`);
     if (ss && ss.i >= 3 && (sd.k === 'backup2' || sd.k === 'fringe')) why.push(`promised ${ss.t.toLowerCase()} status but ${sd.k === 'fringe' ? 'outside your top two' : 'only a second back-up'}: he will expect more`);
     if (m?.g === 'low') why.push(`${m.t.toLowerCase()} morale`);
+    const inf = infOf(p);
+    if (inf.has('unh') && !h?.bad) why.push('marked unhappy in FM: open his profile to see why');
+    if (inf.has('wnt') && (sd.k === 'starter' || sd.k === 'backup')) why.push(`other clubs want him${p.expK && contractWhen(p, seasonEnd(P)) <= 1 ? ' and his contract is running out: renew or he may leave cheaply' : ''}`);
     if (!why.length) continue;
     if (hi?.i >= 1) why.push(`${hi.t.toLowerCase()}, so his mood spreads`);
-    risks.push({p, why, score: imp(p) * 2 + (hi?.i || 0) * 2 + (h?.bad ? 2 : 0) + (m?.g === 'low' ? 1 : 0)});
+    risks.push({p, why, score: imp(p) * 2 + (hi?.i || 0) * 2 + (h?.bad ? 2 : 0) + (m?.g === 'low' ? 1 : 0) + (infOf(p).has('wnt') ? 1 : 0)});
   }
   risks.sort((a, b) => b.score - a.score);
   // hierarchy
@@ -1096,7 +1102,7 @@ function renderRoom() {
   const miss = [...(has.m ? [] : ['Morale']), ...(has.h ? [] : ['Playing Time Happiness']), ...(has.hi ? [] : ['Hierarchy'])];
   $('#room-body').innerHTML = `${miss.length ? missingCols(miss) : ''}
     <div class="grid2"><div class="card"><h3>Needs your attention</h3>${risks.length ? `<div class="tlist">${risks.slice(0, 10).map(r => `<article class="tc mini"><div class="tc-h"><b>${plink(r.p)}</b><span class="verdict v-${STAND_TAG[st(r.p).k][1]}">${STAND_TAG[st(r.p).k][0]}</span></div><p class="tc-d">${esc(cap1(r.why.join('; ')))}.</p></article>`).join('')}</div>` : '<p class="note">Nobody is unhappy or low on morale.</p>'}
-      ${has.s ? '' : '<p class="note">Add Squad Status (the playing time you promised) to your view to also catch players promised more than they get.</p>'}</div>
+</div>
       <div class="card"><h3>Captain</h3><p class="note">Leadership, determination, his place in the hierarchy, a regular place in the team and a good personality.</p>
         ${cap.map((c, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${plink(c.p)}<small class="mut" style="display:block;font-size:13px">${esc(c.pros.join(' · '))}</small></span></div>`).join('')}
         <h3 style="margin-top:18px">Hierarchy</h3>${lead.length ? lead.map(x => { const m = moraleOf(x.p), h = happyOf(x.p); return `<div class="rr"><span>${plink(x.p)}<small class="mut" style="display:block;font-size:13px">${esc(x.h.t)}${m ? ` · morale ${esc(m.t.toLowerCase())}` : ''}${h ? ` · ${esc(h.t.toLowerCase())} with minutes` : ''}</small></span></div>`; }).join('') : '<p class="note">No hierarchy in this export.</p>'}</div></div>
@@ -1153,6 +1159,7 @@ function renderGames() {
   // rotation and load
   const mins = P.map(p => ({p, m: minutesOf(p)})).filter(o => o.m != null), maxM = Math.max(1, ...mins.map(o => o.m));
   const load = mins.filter(o => o.m >= maxM * .75).map(o => { const p = o.p, why = []; if (!p.gk && (p.a.Nat ?? 20) <= 12) why.push(`Natural fitness ${p.a.Nat}`); if (!p.gk && (p.a.Sta ?? 20) <= 12) why.push(`Stamina ${p.a.Sta}`); if ((p.ageN ?? 0) >= 31) why.push(`${p.ageN} years old`); const c = pctOf(p, C_CON); if (c != null && c < 85) why.push(`condition ${c}%`); return {...o, why}; }).sort((a, b) => b.why.length - a.why.length || b.m - a.m);
+  const unav = P.map(p => ({p, c: [...infOf(p)].filter(c => INF[c] && ['inj', 'ban', 'sus', 'yel'].includes(c))})).filter(o => o.c.length);
   const missing = P.map(p => ({p, n: missedOf(p)})).filter(o => o.n >= 1 && (st(o.p).k === 'starter' || st(o.p).k === 'backup' || (minutesOf(o.p) ?? 0) >= 450)).sort((a, b) => b.n - a.n);
   const rest = xi.slots.filter(s => s.p && s.back[0] && s.s - s.back[0].s <= 4).map(s => ({s, d: s.s - s.back[0].s}));
   const miss = [...(has.r ? [] : ['Rating']), ...(has.min ? [] : ['Minutes']), ...(has.g ? [] : ['Goals', 'Assists'])];
@@ -1166,6 +1173,7 @@ function renderGames() {
     <div class="grid2" style="margin-top:20px">
       <div class="card"><h3>Workload</h3>${load.length ? `<p class="note">Players with the most minutes (three quarters of the top figure or more). Rest the ones with low natural fitness or stamina, or over 30, in easier games.</p>${load.slice(0, 8).map((o, i) => `<div class="rr${i === 0 && o.why.length ? ' first' : ''}"><span>${plink(o.p)}<small class="mut" style="display:block;font-size:13px">${o.why.length ? esc(o.why.join(' · ')) : 'no warning signs'}</small></span><div class="trk"><i style="width:${o.m / maxM * 100}%"></i></div><b>${o.m}</b></div>`).join('')}` : missingCols(['Minutes'])}</div>
       <div class="card"><h3>Easy to rotate</h3>${rest.length ? `<p class="note">Best XI positions where the back-up is within 4 points, so the starter can rest at little cost.</p>${rest.map(r => `<div class="rr"><span><b>${r.s.code}</b> ${plink(r.s.p)} → ${plink(r.s.back[0].p)}</span><b class="gain-dn">${Math.round(r.d) ? `−${Math.round(r.d)}` : '0'}</b></div>`).join('')}` : '<p class="note">No position has a back-up within 4 points of the starter.</p>'}
+        ${unav.length ? `<h3 style="margin-top:18px">Injuries and bans</h3><p class="note">From the Inf column. Untick Available on a player's page to leave him out of the Best XI while he is out.</p>${unav.map(o => `<div class="rr"><span>${plink(o.p)}<small class="mut" style="display:block;font-size:13px">${esc(cap1(o.c.map(c => INF[c]).join(', ')))}${inXI.has(o.p) ? ' · in your Best XI' : ''}</small></span></div>`).join('')}` : ''}
         ${has.mis ? `<h3 style="margin-top:18px">Missing games</h3><p class="note">Starters, first back-ups and players with 450 minutes or more who have missed recent games, often through injury.</p>${missing.length ? missing.slice(0, 8).map(o => `<div class="rr"><span>${plink(o.p)}<small class="mut" style="display:block;font-size:13px">${o.n} game${o.n === 1 ? '' : 's'} in a row${inXI.has(o.p) ? ' · in your Best XI: untick Available on his page if he is injured' : ''}</small></span></div>`).join('') : '<p class="note">Nobody has missed recent games.</p>'}` : ''}</div>
     </div>`;
 }

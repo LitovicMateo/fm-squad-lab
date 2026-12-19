@@ -52,9 +52,11 @@ const DEFAULT_VERSION = 'fm26';
 
 /* Columns to add to the custom view, in the order they appear in FM's column picker */
 const VIEW_COLUMNS = [
-  ['General', ['Player', 'Position', 'Age', 'Nationality', 'Personality', 'Preferred Foot']],
+  ['General', ['Inf', 'Player', 'Position', 'Age', 'Height', 'Nationality', 'Personality', 'Preferred Foot']],
   ['Contract and value', ['Transfer Value', 'Wage', 'Contract Expires']],
   ['Scouting', ['Ability', 'Potential']],
+  ['Squad dynamics', ['Morale', 'Playing Time Happiness', 'Hierarchy']],
+  ['Season stats', ['Appearances', 'Minutes', 'Goals', 'Assists', 'Average Rating', 'Player of the Match', 'Games Missed In A Row']],
   ['Technical attributes', TECH.map(a => FULL[a])],
   ['Mental attributes', MENT.map(a => FULL[a])],
   ['Physical attributes', PHYS.map(a => FULL[a])],
