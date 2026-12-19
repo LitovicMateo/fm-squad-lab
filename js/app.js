@@ -798,6 +798,248 @@ function oppHTML(e) {
     </div>`;
 }
 
+/* ---------- opponent report: their strengths, where to attack them, and a counter plan ---------- */
+const n1 = v => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
+/* An attribute as [low, middle, high]: scouted ranges keep both ends */
+const A3 = (p, k) => p.rg?.[k] ? [p.rg[k][0], p.a[k], p.rg[k][1]] : p.a[k] == null ? null : [p.a[k], p.a[k], p.a[k]];
+/* Average of some attributes over some players, with the range it could lie in */
+function grpA(ps, ks) {
+  let lo = 0, m = 0, hi = 0, n = 0;
+  for (const p of ps) for (const k of ks) { const v = A3(p, k); if (v) { lo += v[0]; m += v[1]; hi += v[2]; n++; } }
+  return n ? {lo: lo / n, m: m / n, hi: hi / n} : null;
+}
+const gtxt = g => !g ? '–' : g.hi - g.lo >= 1 ? `${n1(g.lo)}–${n1(g.hi)}` : n1(g.m);
+const UNIT = {GK: c => c === 'GK', CB: c => c === 'DC', FB: c => /^(D|WB)[LR]$/.test(c), MID: c => c === 'DM' || c === 'MC', WIDE: c => /^A?M[LR]$/.test(c), AM: c => c === 'AMC', ST: c => c === 'ST'};
+const unitOf = (xi, ...ks) => xi.slots.filter(s => s.p && ks.some(k => UNIT[k](s.code))).map(s => s.p);
+const sideSlots = (xi, side, ...ks) => xi.slots.filter(s => s.p && ks.some(k => UNIT[k](s.code)) && s.code.endsWith(side)).map(s => s.p);
+const avgOf = (p, ks) => { const v = ks.map(k => p.a[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const pickBy = (ps, f, hi = true) => ps.filter(p => f(p) != null).sort((a, b) => hi ? f(b) - f(a) : f(a) - f(b))[0];
+const atl = (p, ks) => ks.map(k => `${FULL[k]} ${av(p, k)}`).join(', ');
+/* A player's score in a slot as [low, middle, high]: role fit with his attribute ranges, times familiarity */
+function slotQ(p, code, rs) {
+  if (!p) return null;
+  const f = ui.fam ? fam(p, code) : 1, R = rs.filter(Boolean).map(r => fitR(p, r)).filter(x => x[1] != null);
+  if (!R.length) return null;
+  const m = i => R.reduce((a, x) => a + x[i], 0) / R.length * f;
+  return [m(0), m(1), m(2)];
+}
+const qtxt = q => !q ? '–' : Math.round(q[2]) - Math.round(q[0]) >= 2 ? `${Math.round(q[0])}–${Math.round(q[2])}` : String(Math.round(q[1]));
+/* Both teams for one phase, in your pitch coordinates (as on the Tactics tab) */
+function teamsOf(xi, X, o, ph) {
+  const t = y => Math.max(0, Math.min(1, (90 - y) / 78)), weAtt = ph === 'we';
+  const depth = (y, att) => att ? 8 + 68 * t(y) ** .6 : 5 + 45 * t(y) ** .8;
+  const us = xi.slots.map(s => ({code: s.code, lab: s.lab, x: s.x, y: 100 - depth(s.y, weAtt), p: s.p, ip: s.role[0], oop: s.role[1] || s.role[0]}));
+  const them = FORM[o.form].map((s, i) => ({code: s[0], lab: slotLab(FORM[o.form], i), x: 100 - s[1], y: depth(s[2], !weAtt), ip: RB[o.ip[i]], oop: RB[o.oop[i]], i, p: X?.slots[i].p || null}));
+  return {o: {...o, ph}, us, them};
+}
+const defRoles = f => FORM[f].map((s, i) => phases().map((ph, k) => { const r = RB[(FORM_FM26[f]?.[i] || [])[k]]; return r && r.phase === ph && r.pos.includes(s[0]) ? r : ROLES.find(x => x.phase === ph && x.pos.includes(s[0])); }));
+
+function scoutOpp() {
+  const o = oppState(), X = oppXI(o), xi = computeXI();
+  if (!X) return null;
+  const F = FORM[o.form], they = X.slots.filter(s => s.p);
+  // quality: their XI against yours, slot by slot and by unit
+  const tq = X.slots.map((s, i) => ({s, q: slotQ(s.p, s.code, [RB[o.ip[i]], RB[o.oop[i]]])}));
+  const oq = xi.slots.map(s => ({s, q: s.p ? [s.s, s.s, s.s] : null}));
+  const avgQ = (L, f = () => true) => { const v = L.filter(x => x.q && f(x.s.code)); return v.length ? [0, 1, 2].map(i => v.reduce((a, x) => a + x.q[i], 0) / v.length) : null; };
+  const units = [['Goalkeeper', c => UNIT.GK(c)], ['Defence', c => UNIT.CB(c) || UNIT.FB(c)], ['Midfield', c => UNIT.MID(c)], ['Attack', c => UNIT.WIDE(c) || UNIT.AM(c) || UNIT.ST(c)]]
+    .map(([l, f]) => ({l, them: avgQ(tq, f), you: avgQ(oq, f)})).filter(u => u.them && u.you);
+  const all = {them: avgQ(tq), you: avgQ(oq)}, diff = all.you[1] - all.them[1];
+  const att = [], def = [], vote = (V, w) => { for (const [k, v] of Object.entries(V)) w[k] = (w[k] || 0) + v; };
+  const add = (L, o2) => L.push(o2);
+  // ---- where to attack them ----
+  const tBack = unitOf(X, 'CB', 'FB'), tCB = unitOf(X, 'CB'), tMid = unitOf(X, 'MID'), tGK = unitOf(X, 'GK');
+  const yFront = unitOf(xi, 'ST', 'WIDE').length ? unitOf(xi, 'ST', 'WIDE') : unitOf(xi, 'AM', 'ST');
+  const ySt = unitOf(xi, 'ST').length ? unitOf(xi, 'ST') : unitOf(xi, 'AM');
+  {
+    const g1 = grpA(tBack, ['Acc', 'Pac']), g2 = grpA(yFront, ['Acc', 'Pac']), slow = pickBy(tCB.length ? tCB : tBack, p => avgOf(p, ['Acc', 'Pac']), false);
+    if (g1 && g2 && g2.m - g1.m >= 1) add(att, {k: 'behind', sc: g2.m - g1.m, t: 'Run in behind them',
+      d: `Their back line averages ${gtxt(g1)} for acceleration and pace, your front players ${gtxt(g2)}.${slow ? ` ${slow.name} is the slowest (${atl(slow, ['Acc', 'Pac'])}).` : ''}`,
+      tip: 'Pass into space, a higher tempo and Counter-Attack in transition. A channel forward or poacher on the last defender, and wide forwards running beyond the full-backs.',
+      v: {dcounter: 1, fluid: .8, gegen: .4, route: .3}, p: slow});
+  }
+  {
+    const g1 = grpA(tCB, ['Jum', 'Hea', 'Str']), g2 = grpA(ySt, ['Jum', 'Hea', 'Str']), gk = grpA(tGK, ['Cmd', 'Aer']);
+    const weakGK = gk && gk.m <= 11;
+    const sc = (g1 && g2 ? g2.m - g1.m : 0) + (weakGK ? 1 : 0), best = pickBy(unitOf(xi, 'ST', 'AM', 'WIDE', 'CB'), p => avgOf(p, ['Jum', 'Hea']));
+    if (g1 && g2 && sc >= 1) add(att, {k: 'air', sc, t: 'Beat them in the air',
+      d: `Their centre-backs average ${gtxt(g1)} for jumping reach, heading and strength, your forwards ${gtxt(g2)}.${weakGK ? ` Their keeper is weak at claiming crosses (command of area and aerial reach ${gtxt(gk)}).` : ''}`,
+      tip: `Cross the ball: wide players on Cross More Often, a target forward to win the first ball, and attack corners with ${best ? best.name : 'your best header'}.`,
+      v: {route: 1, wing: .8}});
+  }
+  {
+    const fl = ['L', 'R'].map(side => {
+      const mine = side === 'L' ? 'R' : 'L'; // their left faces your right
+      const D = sideSlots(X, side, 'FB', 'WIDE'), A = sideSlots(xi, mine, 'FB', 'WIDE');
+      const g1 = grpA(D, ['Tck', 'Pos', 'Mar', 'Acc', 'Pac']), g2 = grpA(A, ['Dri', 'Acc', 'Pac', 'Cro', 'OtB']);
+      return g1 && g2 ? {side, mine, g1, g2, d: g2.m - g1.m, D, A} : null;
+    }).filter(Boolean).sort((a, b) => b.d - a.d)[0];
+    if (fl && fl.d >= 1) {
+      const fb = fl.D[0], w = pickBy(fl.A, p => avgOf(p, ['Dri', 'Acc', 'Cro']));
+      add(att, {k: 'flank', side: fl.mine, sc: fl.d, t: `Attack down your ${fl.mine === 'L' ? 'left' : 'right'}`,
+        d: `Their ${fl.side === 'L' ? 'left' : 'right'} side defends at ${gtxt(fl.g1)} (tackling, positioning, marking, pace); your ${fl.mine === 'L' ? 'left' : 'right'} side attacks at ${gtxt(fl.g2)}.${fb ? ` ${fb.name}: ${atl(fb, ['Tck', 'Pos', 'Pac'])}.` : ''}`,
+        tip: `Focus Play Down the ${fl.mine === 'L' ? 'Left' : 'Right'}${w ? ` through ${w.name}` : ''}: a winger who takes his man on, an overlapping full-back, crosses from the byline.`,
+        v: {wing: 1, balanced: .4}, p: fb});
+    }
+  }
+  {
+    const g1 = grpA(tMid, ['Fir', 'Pas', 'Cmp', 'Tec', 'Dec']), g2 = grpA(unitOf(xi, 'MID', 'AM', 'ST', 'WIDE'), ['Wor', 'Sta', 'Agg', 'Tea', 'Ant']);
+    const bu = grpA(tCB, ['Pas', 'Fir', 'Cmp']);
+    const sc = (g1 && g2 ? g2.m - g1.m : 0) + (bu && bu.m <= 10.5 ? 1 : 0);
+    if (g1 && g2 && sc >= 1) add(att, {k: 'press', sc, t: 'Press them high',
+      d: `Their midfield is ${gtxt(g1)} on the ball (first touch, passing, composure, technique, decisions); your pressers ${gtxt(g2)} for work rate, stamina, aggression and teamwork.${bu ? ` Their centre-backs pass at ${gtxt(bu)}.` : ''}`,
+      tip: 'High line of engagement, Trigger Press More Often and Counter-Press when you lose it. Pressing roles in midfield, a pressing forward up top.',
+      v: {gegen: 1, vtt: .3}});
+    else if (g1 && g2 && g2.m - g1.m <= -1.5) add(def, {k: 'playout', sc: g1.m - g2.m, t: 'They play through a press',
+      d: `Their midfield is ${gtxt(g1)} on the ball against your pressers' ${gtxt(g2)}.`,
+      tip: 'A mid block is safer than a high press: stay compact and press in your own half.', v: {gegen: -.6, fluid: .5, bus: .3}});
+  }
+  {
+    const dms = X.slots.filter(s => s.p && s.code === 'DM').map(s => s.p), mine = unitOf(xi, 'AM', 'ST');
+    const g1 = grpA(dms.length ? dms : tMid, ['Pos', 'Ant', 'Tck', 'Mar', 'Cnt']), g2 = grpA(mine, ['Fir', 'Tec', 'OtB', 'Dec', 'Fla']);
+    const sc = (g1 && g2 ? g2.m - g1.m : 0) + (dms.length ? 0 : 1);
+    if (g1 && g2 && sc >= 1) add(att, {k: 'lines', sc, t: 'Play between their lines',
+      d: `${dms.length ? `Their screen (${dms.map(p => p.name).join(', ')}) is ${gtxt(g1)}` : `They play without a defensive midfielder; their midfield screens at ${gtxt(g1)}`} for positioning, anticipation, tackling, marking and concentration, against your ${gtxt(g2)} between the lines.`,
+      tip: 'An attacking midfielder, a second striker or a false nine to receive between midfield and defence; Play Through the Middle.',
+      v: {vtt: 1, balanced: .5, tiki: .3}});
+  }
+  {
+    const g1 = grpA(they.map(s => s.p).filter(p => !p.gk), ['Sta', 'Nat']), g2 = grpA(xi.slots.filter(s => s.p && !s.p.gk).map(s => s.p), ['Sta', 'Nat']);
+    const tired = pickBy(they.map(s => s.p).filter(p => !p.gk), p => avgOf(p, ['Sta']), false);
+    if (g1 && g2 && g2.m - g1.m >= 1.2) add(att, {k: 'legs', sc: (g2.m - g1.m) * .8, t: 'Win the last half hour',
+      d: `Their outfield players average ${gtxt(g1)} for stamina and natural fitness, yours ${gtxt(g2)}.${tired ? ` ${tired.name} has stamina ${av(tired, 'Sta')}.` : ''}`,
+      tip: 'Keep the tempo up after the hour and make your substitutions early; they will press less and leave gaps.', v: {gegen: .5, control: .5}});
+  }
+  {
+    const g = grpA(tGK, ['Ref', 'Han', '1v1']), sh = unitOf(xi, 'MID', 'AM', 'WIDE', 'ST').filter(p => (p.a.Lon ?? 0) >= 14);
+    if (g && g.m <= 11.5) add(att, {k: 'gk', sc: 12.5 - g.m, t: 'Test their keeper',
+      d: `Their goalkeeper is ${gtxt(g)} for reflexes, handling and one-on-ones.${sh.length ? ` Your long-range shooters: ${sh.map(p => `${p.name} (${p.a.Lon})`).join(', ')}.` : ''}`,
+      tip: 'Shoot on sight more often, and follow up for rebounds.', v: {}});
+  }
+  {
+    const g1 = grpA(tBack, ['Cnt', 'Pos', 'Dec', 'Ant']), g2 = grpA(yFront, ['OtB', 'Ant', 'Dec']);
+    if (g1 && g2 && g2.m - g1.m >= 1.5) add(att, {k: 'move', sc: (g2.m - g1.m) * .8, t: 'Movement beats their back line',
+      d: `Their defenders read the game at ${gtxt(g1)} (concentration, positioning, decisions, anticipation), your attackers move at ${gtxt(g2)}.`,
+      tip: 'Patient build-up with runs off the ball: roaming and third-man runs create the gaps.', v: {fluid: .5, control: .3, tiki: .3}});
+  }
+  // their weakest starter, relative to their own average
+  const wl = tq.filter(x => x.q && !x.s.p.gk).sort((a, b) => a.q[1] - b.q[1])[0];
+  if (wl && wl.q[1] <= all.them[1] - 5) add(att, {k: 'weak', sc: (all.them[1] - wl.q[1]) / 4, t: `Target their ${wl.s.lab || wl.s.code}`,
+    d: `${wl.s.p.name} is their weakest starter for his roles (${qtxt(wl.q)} against their average of ${Math.round(all.them[1])}).`,
+    tip: `Overload his side and run at him; whoever he marks should drift into his zone.`, v: {}, p: wl.s.p});
+  // ---- their strengths ----
+  const tFront = unitOf(X, 'ST', 'WIDE', 'AM'), yBack = unitOf(xi, 'CB', 'FB'), yCB = unitOf(xi, 'CB');
+  {
+    const g1 = grpA(tFront, ['Acc', 'Pac']), g2 = grpA(yBack, ['Acc', 'Pac']), fast = pickBy(tFront, p => avgOf(p, ['Acc', 'Pac']));
+    if (g1 && g2 && g1.m - g2.m >= 1) add(def, {k: 'pace', sc: g1.m - g2.m, t: 'Pace up front',
+      d: `Their attackers average ${gtxt(g1)} for acceleration and pace, your back line ${gtxt(g2)}.${fast ? ` Quickest: ${fast.name} (${atl(fast, ['Acc', 'Pac'])}).` : ''}`,
+      tip: 'Do not play a high line: Standard or Lower defensive line, a covering centre-back, and only one full-back going forward at a time.', v: {bus: .6, control: .3, gegen: -.6}, p: fast});
+  }
+  {
+    const st = unitOf(X, 'ST'), g1 = grpA(st, ['Jum', 'Hea', 'Str']), g2 = grpA(yCB, ['Jum', 'Hea', 'Str']), tall = pickBy(st, p => avgOf(p, ['Jum', 'Hea']));
+    const best = pickBy(yCB, p => avgOf(p, ['Jum', 'Hea']));
+    if (g1 && g2 && g1.m - g2.m >= .5) add(def, {k: 'airT', sc: g1.m - g2.m + .5, t: 'Aerial threat',
+      d: `Their striker${st.length > 1 ? 's average' : ' has'} ${gtxt(g1)} for jumping reach, heading and strength, your centre-backs ${gtxt(g2)}.${tall ? ` ${tall.name}${heightCm(tall) ? `, ${heightCm(tall)} cm` : ''}: ${atl(tall, ['Jum', 'Hea'])}.` : ''}`,
+      tip: `Stop the crosses at source: close down their wide players and full-backs. Put ${best ? best.name : 'your best header'} on him.`, v: {control: .3}, p: tall});
+  }
+  {
+    const cr = pickBy(unitOf(X, 'MID', 'AM', 'FB'), p => avgOf(p, ['Vis', 'Pas', 'Tec']));
+    if (cr && avgOf(cr, ['Vis', 'Pas', 'Tec']) >= 13.5) add(def, {k: 'creator', sc: avgOf(cr, ['Vis', 'Pas', 'Tec']) - 12.5, t: `Their playmaker: ${cr.name}`,
+      d: `${atl(cr, ['Vis', 'Pas', 'Tec'])}. Most of their play goes through him.`,
+      tip: 'Take him out of the game: a pressing or tracking midfielder in his zone, or a Tight Marking / Mark Specific Player instruction on him.', v: {gegen: .5}, p: cr});
+  }
+  {
+    const dr = pickBy(tFront, p => avgOf(p, ['Dri', 'Agi', 'Fla']));
+    if (dr && avgOf(dr, ['Dri', 'Agi', 'Fla']) >= 13.5) { const f = footOf(dr);
+      add(def, {k: 'dribbler', sc: avgOf(dr, ['Dri', 'Agi', 'Fla']) - 12.5, t: `Their dribbler: ${dr.name}`,
+        d: `${atl(dr, ['Dri', 'Agi', 'Fla'])}${f ? `, ${f.toLowerCase()}-footed` : ''}.`,
+        tip: `Double up on him${f ? ` and show him onto his ${f === 'Left' ? 'right' : 'left'} foot` : ''}; the full-back on his side should not be left alone.`, v: {}, p: dr}); }
+  }
+  {
+    const g1 = grpA(tMid, ['Str', 'Agg', 'Wor', 'Sta']), g2 = grpA(unitOf(xi, 'MID'), ['Str', 'Agg', 'Wor', 'Sta']);
+    if (g1 && g2 && g1.m - g2.m >= 1) add(def, {k: 'phys', sc: g1.m - g2.m, t: 'They win the physical battle in midfield',
+      d: `Their central midfield is ${gtxt(g1)} for strength, aggression, work rate and stamina, yours ${gtxt(g2)}.`,
+      tip: 'Go around it rather than through it: play wider, quicker and more directly into the front line.', v: {wing: .6, dcounter: .4, tiki: -.4}});
+  }
+  {
+    const tallT = they.map(s => s.p).filter(p => (p.a.Jum ?? 0) >= 14 && (p.a.Hea ?? 0) >= 13 && !p.gk);
+    if (tallT.length >= 3) add(def, {k: 'setp', sc: tallT.length / 2, t: 'Set-piece threat',
+      d: `${tallT.length} of their starters are strong in the air: ${tallT.map(p => p.name).join(', ')}.`,
+      tip: 'Defend corners zonally with your best headers in the six-yard box, and give away as few free kicks around the box as you can.', v: {}});
+  }
+  {
+    const g = grpA(tGK, ['Ref', 'Han', '1v1']);
+    if (g && g.m >= 15) add(def, {k: 'gkT', sc: g.m - 14, t: 'Strong goalkeeper',
+      d: `Their goalkeeper is ${gtxt(g)} for reflexes, handling and one-on-ones.`,
+      tip: 'Work the ball into the box for clear chances instead of shooting from range.', v: {control: .3, tiki: .3}});
+  }
+  att.sort((a, b) => b.sc - a.sc); def.sort((a, b) => b.sc - a.sc);
+  // ---- counter plan: playstyle ----
+  const W = {};
+  for (const f of [...att, ...def]) vote(Object.fromEntries(Object.entries(f.v).map(([k, v]) => [k, v * Math.min(2, f.sc)])), W);
+  if (diff <= -3) vote({bus: 1.5, dcounter: 1.5, fluid: .8}, W); else if (diff >= 3) vote({control: 1, tiki: .8, gegen: .8}, W);
+  const styles = STYLES.map(st => { const e = styleEval(st); const why = [...att, ...def].filter(f => (f.v[st.id] || 0) > 0).map(f => f.t);
+    return {st, e, w: W[st.id] || 0, score: e.squad + 3 * (W[st.id] || 0), why}; }).sort((a, b) => b.score - a.score);
+  // ---- counter plan: formation ----
+  const flank = att.find(f => f.k === 'flank'), air = att.find(f => f.k === 'air'), lines = att.find(f => f.k === 'lines');
+  const forms = Object.keys(FORM).filter(f => !PHASED || FORM_FM26[f]).map(f => {
+    const rs = defRoles(f), myXI = computeXI(FORM[f], rs), R2 = ['they', 'we'].map(ph => oppAnalysis(teamsOf(myXI, X, o, ph)));
+    let adv = 0; const plus = [], minus = [];
+    R2.forEach((R, k) => R.rows.forEach(r => { adv += Math.max(-2, Math.min(2, r.d)); const lab = `${k === 0 ? 'Without the ball' : 'With the ball'}, ${r.label.charAt(0).toLowerCase() + r.label.slice(1)}: you ${r.you}, them ${r.them}`; if (r.d > 0) plus.push(lab); else if (r.d < 0) minus.push(lab); }));
+    let bonus = 0; const codes = FORM[f].map(s => s[0]);
+    if (flank && codes.some(c => /^A?M[LR]$/.test(c) && c.endsWith(flank.side))) { bonus += 1; plus.push(`a wide attacker on your ${flank.side === 'L' ? 'left' : 'right'}, where they are weak`); }
+    if (air && codes.filter(c => c === 'ST').length >= 2) { bonus += 1; plus.push('two strikers to attack crosses'); }
+    if (lines && codes.includes('AMC')) { bonus += 1; plus.push('an attacking midfielder between their lines'); }
+    return {f, xi: myXI, adv, score: myXI.avg + 1.2 * adv + 1.5 * bonus, plus, minus};
+  }).sort((a, b) => b.score - a.score);
+  // ---- key players and scouting gaps ----
+  const ranked = tq.filter(x => x.q).sort((a, b) => b.q[1] - a.q[1]);
+  const ATTRS = Object.keys(FULL);
+  const gap = p => { const r = Object.values(p.rg || {}); return r.length ? r.reduce((a, [l, h]) => a + h - l, 0) / Math.max(1, ATTRS.filter(k => p.a[k] != null).length) : 0; };
+  const exact = they.reduce((a, s) => a + ATTRS.filter(k => s.p.a[k] != null && !s.p.rg?.[k]).length, 0), tot = they.reduce((a, s) => a + ATTRS.filter(k => s.p.a[k] != null).length, 0);
+  const unknown = they.map(s => ({p: s.p, s, g: gap(s.p)})).filter(x => x.g >= 2.5).sort((a, b) => b.g - a.g);
+  return {o, X, xi, units, all, diff, att, def, styles, forms, key: ranked.slice(0, 3), weak: ranked.slice(-2).reverse(), known: tot ? exact / tot : 1, unknown};
+}
+
+function renderOppReport() {
+  const sel = oppSnaps().length ? `<label for="or-sq">Their squad <select id="or-sq">${oppSnaps().map(s => `<option value="${esc(s.id)}"${s.id === OSNAP?.id ? ' selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>` : '';
+  $('#or-ctl').innerHTML = sel + (OPPS ? ' <a class="btn" href="#tactics">Change their line-up and roles on Tactics</a>' : '');
+  if (!PHASED) { $('#or-h').textContent = 'Opponent report'; $('#or-sub').innerHTML = ''; $('#or-body').innerHTML = '<p class="note">The opponent report uses FM26 roles. Set Game to Football Manager 26 at the top.</p>'; return; }
+  if (!OPPS) { $('#or-h').textContent = 'Opponent report'; $('#or-sub').innerHTML = ''; $('#or-body').innerHTML = `<p class="note">Export your next opponent's squad from FM with the same view and import it on the <a href="#import">Import</a> tab as "Next opponent". This page then reads their line-up and formation, finds their strengths and weak spots, and suggests how to set up against them.</p>`; return; }
+  const R = scoutOpp(), o = R.o;
+  $('#or-h').textContent = `Opponent report: ${OSNAP.label}`;
+  const tag = d => d >= 2 ? `<span class="verdict v-G">You +${Math.round(d)}</span>` : d <= -2 ? `<span class="verdict v-U">Them +${Math.round(-d)}</span>` : '<span class="verdict v-P">Even</span>';
+  $('#or-sub').innerHTML = `Their ${esc(o.form)}${o.auto ? ' (read from their Picked column)' : ''} against your Best XI in ${esc(ui.formation)}. Role fit: theirs <b>${qtxt(R.all.them)}</b>, yours <b>${Math.round(R.all.you[1])}</b>. ${R.known < .9 ? `Your scouts know ${Math.round(R.known * 100)}% of their starters' attributes exactly; the rest are ranges, so their numbers are shown as ranges.` : ''}`;
+  const find = (f, kind) => `<article class="tc mini"><div class="tc-h"><b>${esc(f.t)}</b></div><p class="tc-d">${esc(f.d)}</p><p class="tc-r"><b>${kind === 'att' ? 'How' : 'Answer'}:</b> ${esc(f.tip)}</p></article>`;
+  const unitRow = u => { const d = u.you[1] - u.them[1]; return `<tr><td>${u.l}</td><td><span class="rtg ${fc(u.them[1])}">${qtxt(u.them)}</span></td><td><span class="rtg ${fc(u.you[1])}">${Math.round(u.you[1])}</span></td><td>${tag(d)}</td></tr>`; };
+  const pl = x => `<div class="rr"><span>${plink(x.s.p)} <small class="mut">${esc(x.s.lab || x.s.code)} · ${esc(roleNames([RB[o.ip[x.s.i]], RB[o.oop[x.s.i]]].filter(Boolean)))}</small></span><b class="rtg ${fc(x.q[1])}">${qtxt(x.q)}</b></div>`;
+  const st = R.styles.slice(0, 3), fm = R.forms.slice(0, 3);
+  const instr = [...R.att.slice(0, 3).map(f => ['Attack', f.tip]), ...R.def.slice(0, 3).map(f => ['Defend', f.tip])];
+  $('#or-body').innerHTML = `<div class="isl dense">
+    <div class="card"><h3>Match-up</h3><p class="note">Average role fit of each unit: their line-up in their roles, your Best XI in yours. A range means their attributes are only partly scouted.</p>
+      <table class="otab"><thead><tr><th>Unit</th><th>Them</th><th>You</th><th></th></tr></thead><tbody>${R.units.map(unitRow).join('')}
+      <tr><td><b>Whole team</b></td><td><span class="rtg ${fc(R.all.them[1])}">${qtxt(R.all.them)}</span></td><td><span class="rtg ${fc(R.all.you[1])}">${Math.round(R.all.you[1])}</span></td><td>${tag(R.diff)}</td></tr></tbody></table>
+      <h3 style="margin-top:18px">Key players</h3>${R.key.map(pl).join('')}
+      <h3 style="margin-top:18px">Weakest starters</h3>${R.weak.map(pl).join('')}
+      ${R.unknown.length ? `<h3 style="margin-top:18px">Scout before the match</h3><p class="note">Starters whose attributes are still wide ranges: ${R.unknown.slice(0, 5).map(x => plink(x.p)).join(', ')}. A scout report narrows them and sharpens this page.</p>` : ''}</div>
+    <div class="card s2"><h3>Where to attack them</h3><p class="note">Their weak spots against what your Best XI is good at, strongest first.</p>
+      ${R.att.length ? `<div class="tlist">${R.att.map(f => find(f, 'att')).join('')}</div>` : '<p class="note">No clear weak spot: they match you across the pitch. Win it on quality and set pieces.</p>'}</div>
+    <div class="card"><h3>Their strengths</h3><p class="note">Where they are better than your players, and how to blunt it.</p>
+      ${R.def.length ? `<div class="tlist">${R.def.map(f => find(f, 'def')).join('')}</div>` : '<p class="note">Nothing stands out: none of their units is clearly better than the matching unit of yours.</p>'}</div>
+    <div class="card s2"><h3>Counter plan</h3>
+      <div class="cplan">
+        <div><h4 class="th">Formation</h4><p class="note">Your Best XI in each formation with FM26 default roles, scored on its role fit and on who has more players in each zone against their ${esc(o.form)}, with and without the ball.</p>
+          ${fm.map((x, i) => `<div class="cpo${i === 0 ? ' first' : ''}"><div class="tc-h"><b>${i + 1}. ${esc(x.f)}</b><span>Best XI <span class="rtg ${fc(x.xi.avg)}">${Math.round(x.xi.avg)}</span> <button class="lnk" data-useform="${esc(x.f)}">Use in Best XI</button></span></div>
+            ${x.plus.length ? `<ul class="dpc-f">${x.plus.slice(0, 3).map(t => `<li class="f-high">${esc(t)}</li>`).join('')}${x.minus.slice(0, 1).map(t => `<li class="f-low">${esc(t)}</li>`).join('')}</ul>` : ''}</div>`).join('')}</div>
+        <div><h4 class="th">Playstyle</h4><p class="note">The Tactics styles ranked by how well your squad suits them and how well they answer this opponent.</p>
+          ${st.map((x, i) => `<div class="cpo${i === 0 ? ' first' : ''}"><div class="tc-h"><b>${i + 1}. ${esc(x.st.name)}</b><span>squad fit <span class="rtg ${fc(x.e.squad)}">${Math.round(x.e.squad)}</span> <button class="lnk" data-gostyle="${x.st.id}">Open</button></span></div>
+            <p class="tc-d">${x.why.length ? `Answers: ${x.why.slice(0, 4).map(esc).join('; ')}.` : 'Chosen on squad fit alone.'} ${esc(x.st.form)}, ${esc(x.st.mentality.split(' (')[0].toLowerCase())} mentality.</p></div>`).join('')}</div>
+        <div><h4 class="th">Match instructions</h4><ul class="oadv">${instr.map(([k, t]) => `<li><span class="verdict v-${k === 'Attack' ? 'G' : 'N'}">${k}</span> ${esc(t)}</li>`).join('')}</ul></div>
+      </div>
+      <p class="note">Built from attributes, role fit and where FM26 roles move, not from match data. Their line-up and roles come from the Tactics tab; change them there if you know better.</p></div>
+  </div>`;
+}
+
 /* ---------- role matrix ---------- */
 const MXG = {GK: ['Goalkeepers', ['GK']], DC: ['Centre-backs', ['DC']], FB: ['Full-backs and wing-backs', ['DL','DR','WBL','WBR']], DM: ['Defensive midfield', ['DM']], MC: ['Central midfield', ['MC']], WIDE: ['Wide players', ['ML','MR','AML','AMR']], AMC: ['Attacking midfield', ['AMC']], ST: ['Strikers', ['ST']]};
 function renderMatrix() {
@@ -1851,8 +2093,8 @@ async function copyText(text) {
 }
 
 /* ---------- shell ---------- */
-const TABS = ['xi', 'tactics', 'squad', 'plan', 'wages', 'room', 'games', 'u19', 'scout', 'player', 'matrix', 'compare', 'growth', 'roles', 'import'];
-const R = {xi: renderXI, tactics: renderTactics, squad: renderSquad, plan: renderPlan, wages: renderWages, room: renderRoom, games: renderGames, u19: renderU19, scout: renderScout, player: renderPlayer, matrix: renderMatrix, compare: renderCompare, growth: renderGrowth, roles: renderRoles, import: renderImport};
+const TABS = ['xi', 'tactics', 'oppr', 'squad', 'plan', 'wages', 'room', 'games', 'u19', 'scout', 'player', 'matrix', 'compare', 'growth', 'roles', 'import'];
+const R = {xi: renderXI, tactics: renderTactics, oppr: renderOppReport, squad: renderSquad, plan: renderPlan, wages: renderWages, room: renderRoom, games: renderGames, u19: renderU19, scout: renderScout, player: renderPlayer, matrix: renderMatrix, compare: renderCompare, growth: renderGrowth, roles: renderRoles, import: renderImport};
 function render() {
   const cur = S.snaps.find(s => s.id === S.cur);
   $('#ds').innerHTML = squadSnaps().map(s => `<option value="${esc(s.id)}"${s.id === S.cur ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
@@ -1887,6 +2129,8 @@ document.addEventListener('click', async e => {
   if (t.closest('#pl-next')) { stepPlayer(1); return; }
   if ((el = t.closest('[data-p]'))) { S.sel = el.dataset.p; go('player'); return; }
   if ((el = t.closest('[data-tag]'))) { const k = el.dataset.tag; ui.tags = ui.tags.includes(k) ? ui.tags.filter(x => x !== k) : [...ui.tags, k]; S.style = null; saveUI(); renderTactics(); return; }
+  if ((el = t.closest('[data-gostyle]'))) { S.style = el.dataset.gostyle; go('tactics'); return; }
+  if ((el = t.closest('[data-useform]'))) { ui.formation = el.dataset.useform; S.slot = null; saveUI(); go('xi'); return; }
   if ((el = t.closest('[data-style]'))) { S.style = el.dataset.style; renderTactics(); return; }
   if ((el = t.closest('[data-usestyle]'))) { const st = STYLES.find(x => x.id === el.dataset.usestyle); ui.formation = st.form; ui.slotRoles[roleSetKey() + ':' + st.form] = st.slots.map(a => [...a]); S.slot = null; saveUI(); go('xi'); return; }
   if ((el = t.closest('[data-slot]'))) { S.slot = +el.dataset.slot; renderXI(); return; }
@@ -1936,6 +2180,7 @@ document.addEventListener('change', e => {
   if (t.dataset.oppslot != null) { const o = oppState(), k = t.dataset.ph || (o.ph === 'they' ? 'ip' : 'oop'); o[k][+t.dataset.oppslot] = t.value; saveUI(); $('#tc-opp').innerHTML = oppHTML(S.tcE); $(`[data-oppslot="${t.dataset.oppslot}"][data-ph="${k}"]`)?.focus(); return; }
   if (t.dataset.oppp != null) { oppState().xi[+t.dataset.oppp] = t.value; saveUI(); $('#tc-opp').innerHTML = oppHTML(S.tcE); $(`[data-oppp="${t.dataset.oppp}"]`)?.focus(); return; }
   if (t.dataset.ren != null) { const sn = S.snaps.find(x => x.id === t.dataset.ren), v = t.value.trim().slice(0, 60); if (sn && v && v !== sn.label) { sn.label = v; saveSnaps(); render(); } else t.value = sn?.label || ''; return; }
+  if (id === 'or-sq') { ui.oppSnap = t.value; saveUI(); pickOpp(); renderOppReport(); $('#or-sq')?.focus(); return; }
   if (id === 'opp-sq') { ui.oppSnap = t.value; saveUI(); pickOpp(); $('#tc-opp').innerHTML = oppHTML(S.tcE); $('#opp-sq')?.focus(); return; }
   if (id === 'opp-f') { const o = oppState(); o.form = t.value; o.ip = []; o.oop = []; o.xi = []; saveUI(); $('#tc-opp').innerHTML = oppHTML(S.tcE); $('#opp-f')?.focus(); return; }
   if (id === 'opp-side') { oppState().side = t.value; saveUI(); $('#tc-opp').innerHTML = oppHTML(S.tcE); $('#opp-side')?.focus(); return; }

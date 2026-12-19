@@ -363,3 +363,10 @@ input.dsn:hover,input.dsn:focus{border-color:var(--line);background:var(--card)}
 .dpc-f .f-low::before{background:light-dark(#c2410c,#ff8a65)}
 .dpc-f .f-medium::before{background:var(--warn)}
 .dpc-f .f-high::before{background:light-dark(#1e6f3c,#45c274)}
+/* opponent report */
+.isl>.full{grid-column:1/-1}
+.cplan{display:grid;gap:22px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.cplan{grid-template-columns:repeat(2,minmax(0,1fr))}.cplan>:last-child{grid-column:1/-1}}
+@media(min-width:1700px){.cplan{grid-template-columns:repeat(3,minmax(0,1fr))}.cplan>:last-child{grid-column:auto}}
+.cpo{padding:12px 0;border-top:1px solid var(--line);display:grid;gap:6px}.cpo.first{border-top:0;padding-top:4px}
+.cpo .tc-h span{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut)}
