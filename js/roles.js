@@ -141,5 +141,7 @@ const FORM_FM26 = {
   '4-1-4-1': [['GK','oGK'],['FB','oFB'],['CB','oCB'],['BPCB','oCB'],['FB','oFB'],['DM','oSDM'],['W','oWM'],['CM','oCM'],['AP','oCM'],['IW','oWM'],['CF','oCF']],
   '3-5-2': [['GK','oGK'],['WCB','oWCB'],['CB','oCB'],['BPCB','oWCB'],['WB','oWB'],['DM','oSDM'],['CHM','oCM'],['CM','oCM'],['WB','oWB'],['CF','oCF'],['DLF','oCF']],
   '3-4-3': [['GK','oGK'],['WCB','oWCB'],['CB','oCB'],['BPCB','oWCB'],['WB','oWB'],['CM','oCM'],['MP','oSCM'],['WB','oWB'],['IF','oW'],['CF','oCF'],['IF','oW']],
+  '3-4-2-1': [['GK','oGK'],['WCB','oWCB'],['CB','oCB'],['BPCB','oWCB'],['WB','oWB'],['CM','oCM'],['MP','oSCM'],['WB','oWB'],['AM','oTAM'],['SS','oAM'],['CF','oCF']],
+  '3-4-2-1 DM': [['GK','oGK'],['WCB','oWCB'],['CB','oCB'],['BPCB','oWCB'],['WB','oWB'],['DLP','oSDM'],['BBM','oDM'],['WB','oWB'],['AM','oTAM'],['SS','oAM'],['CF','oCF']],
   '5-3-2': [['GK','oGK'],['WB','oWB'],['CB','oCB'],['NNCB','oCB'],['BPCB','oCB'],['WB','oWB'],['CM','oWCCM'],['MP','oSCM'],['CHM','oWCCM'],['CF','oCF'],['TF','oCF']]
 };

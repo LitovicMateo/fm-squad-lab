@@ -209,10 +209,11 @@
   </section>
 
   <section id="v-import" class="view">
-    <h2>Bring in your squad, youth team or a scouting list</h2>
+    <h2>Bring in your squad, youth team, a scouting list or your next opponent</h2>
     <div class="imp">
       <div>
-        <p class="ctl"><label for="imp-kind">This file is <select id="imp-kind"><option value="squad">My squad (senior team)</option><option value="youth">Youth team</option><option value="scout">A scouting list</option></select></label> <label for="imp-ver">from <select id="imp-ver"></select></label></p>
+        <p class="ctl"><label for="imp-kind">This file is <select id="imp-kind"><option value="squad">My squad (senior team)</option><option value="youth">Youth team</option><option value="scout">A scouting list</option><option value="opp">Next opponent</option></select></label> <label for="imp-ver">from <select id="imp-ver"></select></label></p>
+        <p class="ctl"><label for="imp-name">Name it <input id="imp-name" type="text" maxlength="60" placeholder="e.g. Rijeka, January 2027"></label> <span class="note">Leave it empty to use the file name. You can rename imports in the list below.</span></p>
         <label class="drop" id="drop" for="file">
           <input type="file" id="file" accept=".csv,.txt,.tsv,.rtf,.html,.htm">
           <b>Drop an export here</b>

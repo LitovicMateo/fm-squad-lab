@@ -121,7 +121,7 @@ function buildSquad(headers, rows) {
     map.forEach((t, i) => {
       if (!t) return;
       const v = (r[i] ?? '').trim();
-      if (t[0] === 'a') p.a[t[1]] = num(v);
+      if (t[0] === 'a') { p.a[t[1]] = num(v); const g = v.match(/^(\d+)\s*[-–]\s*(\d+)$/); if (g && +g[1] !== +g[2]) (p.rg ||= {})[t[1]] = [+g[1], +g[2]]; }
       else if (t[0] === 'm') p[t[1]] = v;
       else if (v) p.x[t[1]] = v;
     });
