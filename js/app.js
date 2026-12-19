@@ -920,6 +920,8 @@ const hasCol = (ps, re) => ps.some(p => Object.keys(p.x || {}).some(h => re.test
 /* FM's Inf column: short status codes such as Inj (injured), Ban (suspended), Unh (unhappy), Wnt (wanted by other clubs) */
 const infOf = p => new Set(String(p.inf || '').split(/[\s,\/]+/).map(c => c.toLowerCase()).filter(Boolean));
 const INF = {inj: 'injured', ban: 'suspended', sus: 'suspended', yel: 'close to a ban for yellow cards', unh: 'unhappy', wnt: 'wanted by other clubs', lst: 'transfer listed', loa: 'listed for loan'};
+/* Yearly salary raise clause: "10%" -> 0.1 */
+const raiseOf = p => { const v = xcol(p, /yearly (salary|wage) (raise|rise)/i), n = v && parseFloat(v.replace(',', '.')); return n > 0 ? n / 100 : 0; };
 const C_MOR = /^morale$/i, C_HAP = /playing time happiness|^happiness$/i, C_HIE = /^(hierarchy|squad hierarchy)$/i, C_APP = /^(appearances|apps)$/i, C_GLS = /^(goals|gls)$/i, C_AST = /^(assists|ast)$/i,
   C_RAT = /^(av(erage|g)?\.?\s*)?rat(ing)?$/i, C_POM = /^(player of the match|pom|potm)$/i, C_MIS = /games missed in a row/i, C_MIN = /^(minutes|mins|minutes played)$/i,
   C_SST = /^(squad status|playing time|agreed playing time)$/i, C_CON = /^(condition|fitness)$/i, C_SHP = /sharpness/i;
@@ -994,7 +996,9 @@ function contractAdvice(p, ctx) {
     if (age >= 28 || !(p.valueN > medV)) return ['Let him go', 'U', `not needed and little resale value; contract ends ${when}`];
     return ['Sell now', 'U', `not needed and his value falls as the contract runs down (ends ${when})`];
   }
-  if (!imp && !prospect && ratio >= 1.5) return ['Sell or loan', 'U', `paid ${r1d(ratio)}× the fair wage for a ${sd.k === 'fringe' ? 'fringe' : 'back-up'} role`];
+  const rs = raiseOf(p), yrs = p.expY && end != null ? Math.max(0, p.expY - end) : 0, grow = rs && yrs ? ` and his ${Math.round(rs * 100)}% yearly raise takes it to ${r1d((1 + rs) ** yrs)}× by the end of his contract` : '';
+  if (!imp && !prospect && ratio >= 1.5) return ['Sell or loan', 'U', `paid ${r1d(ratio)}× the fair wage for a ${sd.k === 'fringe' ? 'fringe' : 'back-up'} role${grow}`];
+  if (!imp && !prospect && rs && ratio && ratio * (1 + rs) ** yrs >= 1.5) return ['Watch the wage', 'P', `not a regular, and his ${Math.round(rs * 100)}% yearly raise will make him ${r1d(ratio * (1 + rs) ** yrs)}× the fair wage by ${p.expY}`];
   if (sd.k === 'fringe' && age >= 23 && !prospect) return ['Surplus', 'P', 'not in your top two at any position'];
   return ['Keep', 'N', ''];
 }
@@ -1026,7 +1030,7 @@ function renderPlan() {
   const dec = rows.filter(r => r.adv[0] !== 'Keep');
   // committed wages after each summer
   const bill = [['Now', P.reduce((a, p) => a + (p.wageN || 0), 0)]];
-  if (end != null) for (let y = end; y < end + 4; y++) bill.push([`After summer ${y}`, P.filter(p => p.expK && p.expK > y * 1e4 + 700).reduce((a, p) => a + (p.wageN || 0), 0)]);
+  if (end != null) for (let y = end; y < end + 4; y++) bill.push([`After summer ${y}`, P.filter(p => p.expK && p.expK > y * 1e4 + 700).reduce((a, p) => a + (p.wageN || 0) * (1 + raiseOf(p)) ** (y - end + 1), 0)]);
   const bmax = Math.max(...bill.map(b => b[1]), 1);
   // selling and buying
   const sell = rows.filter(r => /Sell|Surplus|Let him go/.test(r.adv[0])).sort((a, b) => (b.p.valueN || 0) - (a.p.valueN || 0)).slice(0, 8);
@@ -1035,7 +1039,7 @@ function renderPlan() {
   $('#plan-body').innerHTML = `<h3>Depth and successors</h3><p class="note">Starter, the next two players and the young player (21 or under${YOUTH ? ', youth team included' : ''}) projected to pass the starter soonest. A back-up more than 8 points below the starter counts as no cover.</p>
     <div class="dpgrid">${cards.map(c => c.html).join('')}</div>
     <div class="grid2" style="margin-top:20px">
-      <div class="card"><h3>Wage bill already committed</h3><p class="note">What you will still pay each season from contracts already signed, if nobody is renewed.</p>
+      <div class="card"><h3>Wage bill already committed</h3><p class="note">What you will still pay each season from contracts already signed, if nobody is renewed${P.some(p => raiseOf(p)) ? `, including yearly salary raises (${P.filter(p => raiseOf(p)).map(p => `${esc(p.name)} +${Math.round(raiseOf(p) * 100)}%`).join(', ')}), taken to apply each summer` : ''}.</p>
         ${bill.map(([l, v], i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${esc(l)}</span><div class="trk"><i style="width:${Math.max(2, v / bmax * 100)}%"></i></div><b>${fmtMoney(v * u.k, u)}</b></div>`).join('')}
         <p class="note">${u.lab === 'p/a' ? 'Per year.' : 'Per week.'}${end ? ` The current season is taken to end in summer ${end}, the earliest contract end in your export.` : ' Add Expires to your view to see this by season.'}</p></div>
       <div class="card"><h3>Sell list</h3>${sell.length ? sell.map((r, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${plink(r.p)}<small class="mut" style="display:block;font-size:13px">${r.p.ageN ?? ''} · ${esc(r.sd.lab)} · ${esc(r.adv[0].toLowerCase())}</small></span><b>${esc(r.p.value || '–')}</b></div>`).join('') : '<p class="note">Nobody stands out as surplus.</p>'}</div>
@@ -1046,7 +1050,7 @@ function renderPlan() {
     <div class="scroll"><table class="stack"><thead><tr>${['Player', 'Age', 'Standing', 'Wage', 'Against fair', 'Value', 'Expires', 'Advice'].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
     ${rows.map(r => { const ratio = r.fair && r.p.wageN && !(wm && r.p.wageN < wm.floor) ? r.p.wageN / r.fair : null, v = ratio ? wageVerdict(ratio) : null, t = STAND_TAG[r.sd.k];
       return `<tr${r.adv[0] === 'Keep' ? ' class="dim"' : ''}><td data-l="Player">${plink(r.p)}</td><td data-l="Age">${esc(r.p.age || '')}</td><td data-l="Standing"><span class="verdict v-${t[1]}">${t[0]}</span> <span class="mut">${r.sd.s ? r.sd.s.code : ''}</span></td>
-      <td data-l="Wage">${esc(r.p.wage || '–')}</td><td data-l="Against fair">${v ? `<span class="w-${WCLS[v[1]]}">${esc(v[0])}</span>` : '<span class="mut">–</span>'}</td><td data-l="Value">${esc(r.p.value || '–')}</td>
+      <td data-l="Wage">${esc(r.p.wage || '–')}${raiseOf(r.p) ? ` <span class="mut">+${Math.round(raiseOf(r.p) * 100)}% a year</span>` : ''}</td><td data-l="Against fair">${v ? `<span class="w-${WCLS[v[1]]}">${esc(v[0])}</span>` : '<span class="mut">–</span>'}</td><td data-l="Value">${esc(r.p.value || '–')}</td>
       <td data-l="Expires">${esc(r.p.expires || '–')}</td><td data-l="Advice"><span class="verdict v-${r.adv[1]}">${r.adv[0]}</span> <span class="mut">${esc(r.adv[2])}</span></td></tr>`; }).join('')}</tbody></table></div>`;
 }
 
