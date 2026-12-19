@@ -209,3 +209,37 @@ dl.instr div{display:contents}dl.instr dt{color:var(--mut)}dl.instr dd{margin:0;
 .tc.mini{padding:8px 10px}.tc.mini .tc-h b{font-size:15px}
 .th{margin:16px 0 6px;font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
 .styles summary{font-weight:600;cursor:pointer;margin-top:8px}
+.ppitch{max-width:340px}
+.pp{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:0;padding:2px;min-height:0;color:var(--chalk);cursor:pointer}
+.pp .dot{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font:700 18px 'Barlow Condensed',sans-serif;border:2px solid transparent}
+.pp.nat .dot{border-color:#fff;box-shadow:0 2px 0 #0003}
+.pp.could .dot{border:2px dashed #fff}
+.pp.weak{opacity:.6}
+.pp.off{opacity:.3;cursor:default}
+.pp.sel .dot{outline:3px solid #fff;outline-offset:3px}
+.pp .pc{font-size:12px;font-weight:700;text-shadow:0 1px 3px #000a}
+.pp:hover:not(:disabled) .dot{transform:scale(1.08)}
+.plegend{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;margin:10px 0 4px;font-size:13px;color:var(--mut)}
+.plegend span{display:inline-flex;align-items:center;gap:6px}
+.lr{width:14px;height:14px;border-radius:50%;background:var(--pitch);border:2px solid var(--ink)}
+.lr.could{border-style:dashed}.lr.weak{opacity:.45;border-color:transparent}
+.posgrid{align-items:start}
+.dvfacts{margin:4px 0 12px}
+.dvfacts small{display:block;font-size:13px;color:var(--mut);max-width:220px}
+.dvchart{position:relative;margin:6px 0}
+.dvchart svg{width:100%;height:auto;display:block;overflow:visible}
+.dvchart .gl{stroke:var(--line);stroke-width:1}
+.dvchart text{fill:var(--mut);font-size:12px;font-family:Barlow,system-ui,sans-serif}
+.dvchart .lbl{fill:var(--ink);font-weight:700}
+.dvchart .lbs{fill:var(--ink)}
+.dvband{fill:var(--c1);opacity:.18}
+.dvline{fill:none;stroke:var(--c1);stroke-width:2.5;stroke-linejoin:round}
+.dvst{fill:none;stroke:var(--c2);stroke-width:2;stroke-dasharray:6 4}
+.dvbk{fill:none;stroke:var(--mut);stroke-width:2;stroke-dasharray:2 4}
+.dvx{stroke:var(--mut);stroke-width:1}
+.dvmk{fill:var(--c1);stroke:var(--card);stroke-width:2}
+.dvhit{fill:transparent}
+.dvgrid{margin-top:8px}
+ul.dvf{list-style:none;padding:0;margin:0}
+ul.dvf li{padding:4px 0;font-size:15px}
+.dev details{margin-top:10px}

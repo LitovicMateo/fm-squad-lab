@@ -48,15 +48,18 @@ const slotScore = (p, code, rs) => slotFit(p, rs) * (ui.fam ? fam(p, code) : (co
 const slotFit = (p, rs) => { const v = rs.map(r => fit(p, r) ?? 0); return v.reduce((a, b) => a + b, 0) / v.length; };
 
 /* ---------- scoring ---------- */
+function fitA(at, r) {
+  let s = 0, w = 0;
+  for (const a of r.key) { const v = at[a]; if (v != null) { s += v * ui.kw; w += ui.kw; } }
+  for (const a of r.pref) { const v = at[a]; if (v != null) { s += v * ui.pw; w += ui.pw; } }
+  // match-engine weighting: physical attributes that move results for this position, on top of the role's own
+  if (ui.ew > 0 && w) for (const [a, ew] of Object.entries(ENGINE[engineGroup(r.pos[0])].w)) { const v = at[a]; if (v != null) { s += engineValue(a, v) * ew * ui.ew; w += ew * ui.ew; } }
+  return w ? s / w * 5 : null;
+}
 function fit(p, r) {
   const k = p.id + '|' + r.id;
   if (FC.has(k)) return FC.get(k);
-  let s = 0, w = 0;
-  for (const a of r.key) { const v = p.a[a]; if (v != null) { s += v * ui.kw; w += ui.kw; } }
-  for (const a of r.pref) { const v = p.a[a]; if (v != null) { s += v * ui.pw; w += ui.pw; } }
-  // match-engine weighting: physical attributes that move results for this position, on top of the role's own
-  if (ui.ew > 0 && w) for (const [a, ew] of Object.entries(ENGINE[engineGroup(r.pos[0])].w)) { const v = p.a[a]; if (v != null) { s += engineValue(a, v) * ew * ui.ew; w += ew * ui.ew; } }
-  const o = w ? s / w * 5 : null;
+  const o = fitA(p.a, r);
   FC.set(k, o);
   return o;
 }
@@ -247,6 +250,11 @@ function renderPlayer() {
     <div class="card"><h3>${PHASED ? 'Best roles in possession' : 'Best roles'}</h3>${rl.slice(0, PHASED ? 5 : 8).map(row).join('')}
     ${oop.length ? `<h3 style="margin-top:18px">Best roles out of possession</h3>${oop.slice(0, 4).map(row).join('')}` : ''}
     ${ideas.length ? `<h3 style="margin-top:18px">Worth retraining for</h3><p class="note">Roles in positions they don't play yet, within 3 points of their best.</p>${ideas.map((o, i) => row(o, i + 1)).join('')}` : ''}</div></div>
+    ${devHTML(p)}
+    <div class="grid2 posgrid" style="margin-top:16px"><div class="card"><h3>Positions</h3><div class="pitch ppitch" id="pl-pos-pitch">${posPitchHTML(p)}</div>
+      <div class="plegend"><span><i class="lr nat"></i>Plays there</span><span><i class="lr could"></i>Fits, needs retraining</span><span><i class="lr weak"></i>Weaker</span></div>
+      <p class="note">The number is his best role fit at each position. Click a position to see all its roles.</p></div>
+      <div class="card" id="pl-pos-roles">${posRolesHTML(p)}</div></div>
     ${fits.length ? `<div class="card" style="margin-top:16px"><h3>How they would fit your Best XI${p.scout ? ` <span class="verdict v-${scoutVerdict(fits[0], p)[1]}">${scoutVerdict(fits[0], p)[0]}</span>` : ''}</h3>${fits.map((o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${slotTag(o.s)}<small class="mut" style="display:block;font-size:13px"><span class="${gainCls(o.gain)}">${signed(o.gain)}</span> against ${o.s.p ? `${esc(o.s.p.name)} (${Math.round(o.s.s)})` : 'nobody'}</small></span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`).join('')}<p class="note" style="margin-top:10px">${p.scout ? 'Scouted player' : 'Youth team player'}. Their three best slots in your Best XI in ${ui.formation}, against the player who starts there.</p></div>` : ''}
     ${adviceHTML(p, top?.r, oop[0]?.r)}
     <div class="attrs">${groupsFor(p.gk).map(([g, L]) => `<div class="card"><h3>${g}</h3>${L.map(a => `<div class="at${keys.has(a) ? ' key' : ''}"><span>${FULL[a]}</span><b class="${ac(p.a[a])}">${r1(p.a[a])}</b></div>`).join('')}</div>`).join('')}</div>
@@ -747,6 +755,164 @@ function renderScout() {
   $('#sc-more').innerHTML = L.length > shown.length ? `<p><button id="sc-all">Show all ${L.length} players</button></p>` : (L.length ? '' : '<p class="note">No scouted players match.</p>');
 }
 
+/* ---------- youth development ---------- */
+const devRate = age => DEV.curve[Math.max(15, Math.min(33, Math.floor(age)))] ?? 0;
+/* Fit after t years from age a, starting at f, growing m times the usual rate (declines are not scaled) */
+function devProject(f, a, t, m) {
+  for (let s = 0; s < t - 1e-9; s += .5) { const g = devRate(a + s) / 2; f += g > 0 ? g * m * Math.max(0, Math.min(1, (100 - f) / 40)) : g; }
+  return f;
+}
+function devFactors(p) {
+  const f = [], per = p.personality || '';
+  let m = 1;
+  const hit = DEV.persona.find(([re]) => re.test(per));
+  if (hit) { m *= hit[1]; f.push([hit[1] > 1, `${per} personality: grows ${hit[1] > 1 ? 'faster' : 'slower'} than usual`]); }
+  if (p.a.Det != null) {
+    if (p.a.Det >= 15) { m *= 1.1; f.push([true, `Determination ${p.a.Det}`]); }
+    else if (p.a.Det <= 6) { m *= .9; f.push([false, `Determination ${p.a.Det}`]); }
+  }
+  let stars = false;
+  if (p.ab != null && p.pt != null) {
+    const h = p.pt > 5 ? (p.pt - p.ab) / 20 : p.pt - p.ab;
+    stars = true; m *= Math.max(.35, Math.min(1.6, .4 + .5 * h));
+    f.push([h >= 1, h <= 0 ? 'already at his potential' : `${r1(h)} star${h === 1 ? '' : 's'} of potential still to come`]);
+  }
+  if (p.ageN != null && p.ageN < DEV.peak) f.push([p.ageN <= 19, `${p.ageN} years old: about ${DEV.peak - p.ageN} years of growth left`]);
+  const mins = minutesOf(p);
+  if (p.ageN >= 18 && mins != null && mins < 450) f.push([false, `${mins} minutes this season: from 18, game time matters for development`]);
+  return {m, f, stars};
+}
+const SPREAD = stars => stars ? [.75, 1.3] : [.55, 1.5];
+function devOutlook(p, xi) {
+  const a = p.ageN, top = rolesFor(p)[0];
+  if (a == null || !top) return null;
+  const {m, f, stars} = devFactors(p), sp = SPREAD(stars);
+  const H = Math.max(3, Math.min(8, DEV.peak - a)), peakT = Math.max(0, DEV.peak - a), now = top.v;
+  const pk = [devProject(now, a, peakT, m * sp[0]), devProject(now, a, peakT, m), devProject(now, a, peakT, m * sp[1])];
+  // first-team slots he could fill: positions he plays, or next to them while he is young enough to retrain
+  const cand = xi.slots.filter(s => (s.code === 'GK') === p.gk && (!p.pos.size || p.pos.has(s.code) || (a <= 20 && [...p.pos].some(c => posDistance(c, s.code) === 1))));
+  let best = null;
+  const key = o => [o.tS ?? 99, o.tR ?? 99, -o.v0];
+  const less = (x, y) => { for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
+  for (const s of cand) {
+    const v0 = slotFit(p, s.role), mine = s.p === p, st = mine ? null : s.p, bk = s.back.find(o => o.p !== p);
+    const tgtS = t => st ? devProject(s.s, st.ageN ?? 27, t, 1) : null, tgtB = t => bk ? devProject(bk.s, bk.p.ageN ?? 27, t, 1) : null;
+    let tS = mine || !st ? 0 : null, tR = mine || !bk ? 0 : null;
+    for (let t = 0; t <= H + 1e-9 && (tS == null || tR == null); t += .5) {
+      const v = devProject(v0, a, t, m);
+      if (tR == null && v >= tgtB(t)) tR = t;
+      if (tS == null && v >= tgtS(t)) tS = t;
+    }
+    if (tS != null && (tR == null || tR > tS)) tR = tS;
+    const o = {s, v0, mine, retrain: p.pos.size > 0 && !p.pos.has(s.code), st, bk, tS, tR, tgtS, tgtB};
+    if (!best || less(key(o), key(best))) best = o;
+  }
+  const v = pk[1], avg = xi.avg;
+  const verdict = v >= avg + 7 ? ['Future star', 'G'] : v >= avg - 1 ? ['Future starter', 'G'] : v >= avg - 7 ? ['Squad player', 'P'] : ['Below first-team level', 'U'];
+  const loan = a >= 18 && best && !best.mine && (best.tR == null || best.tR >= 1.5);
+  return {a, m, f, stars, sp, H, now, top, pk, peakAge: a + peakT, best, verdict, loan};
+}
+const halfAge = x => `${Math.floor(x)}${x % 1 ? '½' : ''}`;
+const etaTxt = (t, a) => t == null ? 'Not before his peak' : t === 0 ? 'Now' : `${t === .5 ? 'Half a season' : `${Math.floor(t)}${t % 1 ? '½' : ''} season${t > 1 ? 's' : ''}`}`;
+/* Roles to grow into: attributes projected to his peak, trainable ones growing most */
+function devRoles(p, o) {
+  const G = Math.max(0, (o.pk[1] - o.now) / 5), young = o.a <= 20, pa = {};
+  for (const [k, v] of Object.entries(p.a)) pa[k] = v == null ? v : Math.min(20, v + G * (DEV.innate.includes(k) ? (young ? .5 : .15) : 1.15));
+  const codes = new Set(p.pos.size ? [...p.pos] : CODES);
+  if (o.a <= 21) for (const c of [...codes]) (NEAR[c] || []).forEach(x => codes.add(x));
+  return ROLES.filter(r => ofPhase(r) && isGKRole(r) === p.gk && r.pos.some(c => codes.has(c)))
+    .map(r => ({r, now: fit(p, r), peak: fitA(pa, r), plays: !p.pos.size || r.pos.some(c => p.pos.has(c))}))
+    .filter(x => x.now != null && x.peak != null).sort((x, y) => (y.peak - (y.plays ? 0 : 1.5)) - (x.peak - (x.plays ? 0 : 1.5))).slice(0, 3)
+    .map(x => ({...x, train: x.r.key.filter(k => !DEV.innate.includes(k) && p.a[k] != null).sort((u, w) => p.a[u] - p.a[w]).slice(0, 3),
+      strong: [...new Set([...x.r.key, ...x.r.pref])].filter(k => DEV.innate.includes(k) && p.a[k] >= 14)}));
+}
+/* Projection chart: his rating in his best first-team slot, with the starter and back-up he has to pass */
+let DVP = null;
+function devChart(o, p) {
+  const b = o.best, a = o.a, base = b ? b.v0 : o.now, P = [];
+  for (let t = 0; t <= o.H + 1e-9; t += .5) P.push({t, v: devProject(base, a, t, o.m), lo: devProject(base, a, t, o.m * o.sp[0]), hi: devProject(base, a, t, o.m * o.sp[1]), s: b?.st ? b.tgtS(t) : null, k: b?.bk ? b.tgtB(t) : null});
+  const vals = P.flatMap(q => [q.lo, q.hi, q.s, q.k]).filter(v => v != null);
+  const y0 = Math.floor((Math.min(...vals) - 2) / 5) * 5, y1 = Math.ceil((Math.max(...vals) + 2) / 5) * 5;
+  const W = 600, Hh = 240, L = 34, R = 130, T = 12, B = 30;
+  const X = t => L + t / o.H * (W - L - R), Y = v => T + (y1 - v) / (y1 - y0) * (Hh - T - B), f1 = n => n.toFixed(1);
+  const path = k => P.map((q, i) => `${i ? 'L' : 'M'}${f1(X(q.t))},${f1(Y(q[k]))}`).join('');
+  const band = `M${P.map(q => `${f1(X(q.t))},${f1(Y(q.hi))}`).join('L')}L${[...P].reverse().map(q => `${f1(X(q.t))},${f1(Y(q.lo))}`).join('L')}Z`;
+  let g = '';
+  for (let v = y0; v <= y1; v += 5) g += `<line class="gl" x1="${L}" x2="${W - R}" y1="${f1(Y(v))}" y2="${f1(Y(v))}"/><text x="${L - 6}" y="${f1(Y(v) + 4)}" text-anchor="end">${v}</text>`;
+  for (let t = 0; t <= o.H; t++) g += `<text x="${f1(X(t))}" y="${Hh - 10}" text-anchor="middle">${a + t}</text>`;
+  const last = P[P.length - 1], labs = [[last.v, short(p.name), 'lbl'], ...(b?.st ? [[last.s, `Starter: ${short(b.st.name)}`, 'lbs']] : []), ...(b?.bk ? [[last.k, `Back-up: ${short(b.bk.p.name)}`, 'lbs']] : [])]
+    .map(([v, txt, c]) => ({y: Y(v), txt, c})).sort((u, w) => u.y - w.y);
+  for (let i = 1; i < labs.length; i++) if (labs[i].y - labs[i - 1].y < 14) labs[i].y = labs[i - 1].y + 14;
+  const mk = b && b.tS > 0 ? `<circle class="dvmk" cx="${f1(X(b.tS))}" cy="${f1(Y(devProject(base, a, b.tS, o.m)))}" r="5"><title>Passes the starter at ${halfAge(a + b.tS)}</title></circle>` : '';
+  DVP = {P, X, Y, W, L, R, T, B, Hh, H: o.H, a, name: short(p.name), st: b?.st && short(b.st.name), bk: b?.bk && short(b.bk.p.name)};
+  return `<div class="dvchart"><svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Projected rating by age, from ${Math.round(base)} now to ${Math.round(last.v)} at ${a + o.H}">${g}
+    <path class="dvband" d="${band}"/>${b?.bk ? `<path class="dvbk" d="${path('k')}"/>` : ''}${b?.st ? `<path class="dvst" d="${path('s')}"/>` : ''}<path class="dvline" d="${path('v')}"/>${mk}
+    ${labs.map(l => `<text class="${l.c}" x="${W - R + 8}" y="${f1(l.y + 4)}">${esc(l.txt)}</text>`).join('')}
+    <line class="dvx" x1="0" x2="0" y1="${T}" y2="${Hh - B}" hidden/><rect class="dvhit" x="${L}" y="${T}" width="${W - L - R}" height="${Hh - T - B}"/></svg><div class="wtip" id="dv-tip" hidden></div></div>`;
+}
+function devHTML(p) {
+  if (p.ageN == null || p.ageN > DEV.maxAge) return '';
+  const xi = computeXI(), o = devOutlook(p, xi);
+  if (!o) return '';
+  const b = o.best, R = devRoles(p, o), sl = b ? `${b.s.code} ${roleLabel(b.s.role)}` : '';
+  const facts = [['Now', `${Math.round(o.now)}`, o.top.r.name], ['Projected peak', `${Math.round(o.pk[1])}`, `${Math.round(o.pk[0])}–${Math.round(o.pk[2])} at ${o.peakAge}`],
+    ['Ready to rotate', etaTxt(b?.tR), b ? (b.tR == null ? `${sl}` : b.tR ? `at ${halfAge(o.a + b.tR)} · ${sl}` : `already · ${sl}`) : ''], ['Ready to start', etaTxt(b?.tS), b ? (b.tS == null ? `${sl}` : b.tS ? `at ${halfAge(o.a + b.tS)} · ${sl}` : b.mine ? `starts · ${sl}` : `already · ${sl}`) : '']];
+  const chart = b ? devChart(o, p) : '';
+  const tbl = chart && `<details><summary>Projection by age</summary><div class="scroll"><table><thead><tr><th>Age</th><th>Projected</th><th>Range</th>${b?.st ? '<th>Starter</th>' : ''}${b?.bk ? '<th>Back-up</th>' : ''}</tr></thead><tbody>${DVP.P.filter(q => q.t % 1 === 0).map(q => `<tr><td>${o.a + q.t}</td><td>${Math.round(q.v)}</td><td>${Math.round(q.lo)}–${Math.round(q.hi)}</td>${b?.st ? `<td>${Math.round(q.s)}</td>` : ''}${b?.bk ? `<td>${Math.round(q.k)}</td>` : ''}</tr>`).join('')}</tbody></table></div></details>`;
+  return `<div class="card dev" style="margin-top:16px"><h3>Development outlook <span class="verdict v-${o.verdict[1]}">${o.verdict[0]}</span></h3>
+    <div class="facts dvfacts">${facts.map(([k, v, s]) => `<div><span>${k}</span><b>${esc(v)}</b><small>${esc(s)}</small></div>`).join('')}</div>
+    ${chart ? `<p class="note">His rating in ${esc(sl)}, the first-team slot he is closest to${b.retrain ? ' (a position next to his, so he would need retraining)' : ''}, against the players he has to pass there. The shaded band runs from a slower to a faster path.</p>${chart}${tbl}` : ''}
+    <div class="grid2 dvgrid">
+      <div><h4 class="th">What drives the estimate</h4><ul class="dvf">${o.f.map(([up, t]) => `<li><span class="${up ? 'gain-up' : 'gain-dn'}" aria-hidden="true">${up ? '+' : '−'}</span> ${esc(t)}</li>`).join('')}</ul>
+        ${o.loan ? '<p class="note"><b>Loan?</b> He is at least 18 and over a season from your first team; a loan with regular games would help him develop.</p>' : ''}</div>
+      <div><h4 class="th">Develop him as</h4><div class="tlist">${R.map((x, i) => `<article class="tc mini"><div class="tc-h"><b>${esc(x.r.name)}</b><span class="conf ${x.plays ? 'c-high">plays there' : 'c-medium">needs retraining'}</span></div>
+        <div class="tc-fit">${x.r.pos.join(', ')} · now ${Math.round(x.now)}, projected ${Math.round(x.peak)}${i === 0 ? ' · best long-term fit' : ''}</div>
+        ${x.train.length ? `<p class="tc-d">Train: ${x.train.map(k => `${FULL[k]} ${p.a[k]}`).join(' · ')}</p>` : ''}${x.strong.length ? `<p class="tc-r">Natural strengths for it: ${x.strong.map(k => `${FULL[k]} ${p.a[k]}`).join(' · ')}</p>` : ''}</article>`).join('')}</div></div>
+    </div>
+    <details><summary>How the projection works</summary><ul>${DEV.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>
+    <p class="src">Sources: ${srcLinks(DEV.src)}</p></div>`;
+}
+const dvTip = e => {
+  const c = e.target.closest?.('.dvchart'), tip = $('#dv-tip');
+  if (!tip) return;
+  const svg = c?.querySelector('svg'), x = svg?.querySelector('.dvx');
+  if (!c || !DVP) { tip.hidden = true; document.querySelectorAll('.dvx').forEach(l => l.setAttribute('hidden', '')); return; }
+  const r = svg.getBoundingClientRect(), vx = (e.clientX - r.left) / r.width * DVP.W;
+  const t = Math.max(0, Math.min(DVP.H, Math.round((vx - DVP.L) / (DVP.W - DVP.L - DVP.R) * DVP.H * 2) / 2)), q = DVP.P.find(z => z.t === t);
+  if (!q) return;
+  x.removeAttribute('hidden'); x.setAttribute('x1', DVP.X(t)); x.setAttribute('x2', DVP.X(t));
+  tip.innerHTML = `<b>Age ${halfAge(DVP.a + t)}</b><span>${esc(DVP.name)}: ${Math.round(q.v)} <span class="mut">(${Math.round(q.lo)}–${Math.round(q.hi)})</span></span>${q.s != null ? `<span>Starter ${esc(DVP.st)}: ${Math.round(q.s)}</span>` : ''}${q.k != null ? `<span>Back-up ${esc(DVP.bk)}: ${Math.round(q.k)}</span>` : ''}`;
+  tip.hidden = false;
+  const px = DVP.X(t) / DVP.W * r.width;
+  tip.style.left = `${Math.min(r.width - 190, Math.max(0, px + 12))}px`; tip.style.top = `${Math.max(0, DVP.T / DVP.Hh * r.height)}px`;
+};
+document.addEventListener('pointermove', dvTip);
+
+/* ---------- positions on the player page ---------- */
+const POSXY = {GK: [50, 90], DL: [14, 72], DC: [50, 75], DR: [86, 72], WBL: [12, 58], DM: [50, 60], WBR: [88, 58], ML: [12, 44], MC: [50, 45], MR: [88, 44], AML: [15, 28], AMC: [50, 30], AMR: [85, 28], ST: [50, 12]};
+const POSNAME = {GK: 'Goalkeeper', DL: 'Left back', DC: 'Centre-back', DR: 'Right back', WBL: 'Left wing-back', WBR: 'Right wing-back', DM: 'Defensive midfield', ML: 'Left midfield', MC: 'Central midfield', MR: 'Right midfield', AML: 'Left attacking midfield', AMC: 'Attacking midfield', AMR: 'Right attacking midfield', ST: 'Striker'};
+const posRoles = (p, code, phase) => ROLES.filter(r => ofPhase(r, phase) && r.pos.includes(code) && isGKRole(r) === p.gk).map(r => ({r, v: fit(p, r)})).filter(o => o.v != null).sort((a, b) => b.v - a.v);
+const roleRow = (o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span><b>${o.r.ab}</b> ${esc(o.r.name)}</span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`;
+function posPitchHTML(p) {
+  if (S.plPosFor !== p.id) { S.plPos = null; S.plPosFor = p.id; }
+  const best = Object.fromEntries(CODES.map(c => [c, posRoles(p, c)[0]?.v ?? null]));
+  const natTop = Math.max(0, ...CODES.filter(c => p.pos.has(c)).map(c => best[c] ?? 0));
+  if (!S.plPos || best[S.plPos] == null) S.plPos = CODES.filter(c => best[c] != null).sort((x, y) => (p.pos.has(y) - p.pos.has(x)) || best[y] - best[x])[0];
+  return PITCH + CODES.map(c => {
+    const v = best[c], nat = p.pos.has(c), could = !nat && v != null && natTop > 0 && v >= natTop - 3;
+    const cls = v == null ? 'off' : nat ? 'nat' : could ? 'could' : 'weak';
+    return `<button class="pp ${cls}${c === S.plPos ? ' sel' : ''}" style="left:${POSXY[c][0]}%;top:${POSXY[c][1]}%" data-ppos="${c}"${v == null ? ' disabled' : ''} aria-pressed="${c === S.plPos}" aria-label="${POSNAME[c]}: best role fit ${v == null ? 'none' : Math.round(v)}${nat ? ', plays here' : could ? ', attributes fit, needs retraining' : ''}"><span class="dot ${fc(v)}">${v == null ? '–' : Math.round(v)}</span><span class="pc">${c}</span></button>`;
+  }).join('');
+}
+function posRolesHTML(p) {
+  const c = S.plPos;
+  if (!c) return '<p class="note">No roles to show.</p>';
+  const nat = p.pos.has(c), dist = p.pos.size ? Math.min(...[...p.pos].map(x => posDistance(x, c))) : 0;
+  const ip = posRoles(p, c), oop = PHASED ? posRoles(p, c, 'oop') : [];
+  return `<h3>${POSNAME[c]} <span class="mut">(${c})</span></h3><p class="note">${nat ? 'He plays here.' : dist === 1 ? 'He does not play here yet. It is next to a position he plays, so retraining is realistic.' : 'He does not play here, and it is far from his positions.'}</p>
+    <h4 class="th">${PHASED ? 'In possession' : 'Roles'}</h4>${ip.map(roleRow).join('')}${oop.length ? `<h4 class="th">Out of possession</h4>${oop.map(roleRow).join('')}` : ''}`;
+}
+
 /* ---------- under-19s ---------- */
 const U19_AGE = 19;
 const minutesOf = p => { const k = Object.keys(p.x).find(h => /^(minutes|mins|minutes played)$/i.test(h.trim())); if (!k) return null; const n = parseInt(String(p.x[k]).replace(/\D/g, ''), 10); return isNaN(n) ? null : n; };
@@ -787,7 +953,8 @@ function renderU19() {
   const rows = Y.map(p => {
     const fs = slotFits(p, xi), here = fs.find(f => f.mine), o = here || fs[0];
     const q = (p.youth ? ybase : base)?.byName.get(p.name);
-    return {p, o, top: rolesFor(p)[0], st: u19Status(p, o, !!here), mins: minutesOf(p), g: q ? gainOf(p, q).d : null};
+    const dv = devOutlook(p, xi), dr = dv ? devRoles(p, dv)[0] : null;
+    return {p, o, top: rolesFor(p)[0], st: u19Status(p, o, !!here), mins: minutesOf(p), g: q ? gainOf(p, q).d : null, dv, dr};
   });
   const ORD = {G: 0, P: 1, U: 2, N: 3};
   rows.sort((a, b) => ORD[a.st[1]] - ORD[b.st[1]] || (b.o?.gain ?? -99) - (a.o?.gain ?? -99));
@@ -796,7 +963,7 @@ function renderU19() {
     <p class="note" style="margin-top:10px">Score in their best Best XI slot. The pitch shows the strongest young lineup in your formation${YOUTH ? ', from the youth team and the senior under-19s' : ''}.</p>`;
   const has = k => DATA.info.meta.has(k) || !!YOUTH?.info.meta.has(k);
   const hasPt = has('potential') && Y.some(p => p.pt != null), hasMin = rows.some(r => r.mins != null), hasG = rows.some(r => r.g != null);
-  const cols = [['Player'], ...(YOUTH ? [['Team']] : []), ['Age'], ['Position'], ['Best role'], ['Best first-team slot'], ['Status'], ...(hasPt ? [['Potential']] : []), ...(hasMin ? [['Minutes']] : []), ...(hasG ? [['Attribute change']] : []), ...(has('expires') ? [['Expires']] : [])];
+  const cols = [['Player'], ...(YOUTH ? [['Team']] : []), ['Age'], ['Position'], ['Best role'], ['Best first-team slot'], ['Status'], ['Outlook'], ['Ready to start'], ['Develop as'], ...(hasPt ? [['Potential']] : []), ...(hasMin ? [['Minutes']] : []), ...(hasG ? [['Attribute change']] : []), ...(has('expires') ? [['Expires']] : [])];
   const cellOf = (c, r) => {
     const p = r.p, o = r.o;
     switch (c) {
@@ -807,6 +974,9 @@ function renderU19() {
       case 'Best role': return r.top ? `<span class="fit ${fc(r.top.v)}">${Math.round(r.top.v)}</span> ${esc(r.top.r.name)}` : '–';
       case 'Best first-team slot': return o ? `${slotTag(o.s)} <span class="fit ${fc(o.v)}">${Math.round(o.v)}</span> <span class="${gainCls(o.gain)}">${o.mine ? 'starts' : signed(o.gain)}</span>` : '–';
       case 'Status': return `<span class="verdict v-${r.st[1]}">${r.st[0]}</span>`;
+      case 'Outlook': return r.dv ? `<span class="verdict v-${r.dv.verdict[1]}">${r.dv.verdict[0]}</span> <span class="mut">peak ${Math.round(r.dv.pk[1])}</span>` : '–';
+      case 'Ready to start': return r.dv?.best ? `${etaTxt(r.dv.best.tS)}${r.dv.best.tS ? ` <span class="mut">at ${halfAge(r.dv.a + r.dv.best.tS)}, ${r.dv.best.s.code}</span>` : ''}` : '–';
+      case 'Develop as': return r.dr ? `${esc(r.dr.r.name)}${r.dr.plays ? '' : ' <span class="mut">(retrain)</span>'}` : '–';
       case 'Potential': return stars(p.pt);
       case 'Minutes': return r.mins == null ? '–' : r.mins.toLocaleString();
       case 'Expires': return esc(p.expires || '');
@@ -815,7 +985,7 @@ function renderU19() {
   };
   $('#u19-body').innerHTML = `<div class="scroll"><table class="stack">` +
     `<thead><tr>${cols.map(c => `<th>${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr${!r.p.youth && ui.out.includes(r.p.name) ? ' class="off"' : ''}>${cols.map(c => `<td data-l="${esc(c[0])}">${cellOf(c[0], r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    <p class="note">The best first-team slot is where they score highest against the player who starts there now. Close to the first team: within 5 points. Needs games: 18 or older and 10 or more points behind, so a loan may help them develop.${hasG ? ` Attribute change is the total gained since the earlier export: ${bs ? `${esc(bs.label)} for senior players` : ''}${bs && yb ? ', ' : ''}${yb ? `${esc(yb.label)} for the youth team` : ''}.` : ''}</p>${hint}`;
+    <p class="note">Outlook compares his projected peak rating with your Best XI average; ready to start is when his projected rating passes the starter's in the slot he is closest to. Open a player for the full projection. The best first-team slot is where they score highest against the player who starts there now. Close to the first team: within 5 points. Needs games: 18 or older and 10 or more points behind, so a loan may help them develop.${hasG ? ` Attribute change is the total gained since the earlier export: ${bs ? `${esc(bs.label)} for senior players` : ''}${bs && yb ? ', ' : ''}${yb ? `${esc(yb.label)} for the youth team` : ''}.` : ''}</p>${hint}`;
 }
 
 /* ---------- salaries ---------- */
@@ -1095,6 +1265,7 @@ addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TAB
 document.addEventListener('click', async e => {
   const t = e.target;
   let el;
+  if ((el = t.closest('[data-ppos]'))) { S.plPos = el.dataset.ppos; const p = findP(S.sel); if (p) { $('#pl-pos-pitch').innerHTML = posPitchHTML(p); $('#pl-pos-roles').innerHTML = posRolesHTML(p); $(`[data-ppos="${S.plPos}"]`)?.focus(); } return; }
   if ((el = t.closest('[data-p]'))) { S.sel = el.dataset.p; go('player'); return; }
   if ((el = t.closest('[data-tag]'))) { const k = el.dataset.tag; ui.tags = ui.tags.includes(k) ? ui.tags.filter(x => x !== k) : [...ui.tags, k]; S.style = null; saveUI(); renderTactics(); return; }
   if ((el = t.closest('[data-style]'))) { S.style = el.dataset.style; renderTactics(); return; }

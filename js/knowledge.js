@@ -3,6 +3,9 @@
    conf: 'high' | 'medium' | 'low'. Edit freely: the app only reads this data. */
 
 const SOURCES = {
+  si_youth26: ['Football Manager: top tips for youth development in FM26', 'https://www.footballmanager.com/the-dugout/top-tips-youth-development-fm26'],
+  fms_train26:['FM Scout: FM26 training guide and schedules by JonasMorais', 'https://www.fmscout.com/a-fm26-training-guide-and-schedules-by-jonasmorais.html'],
+  fmi_youth:  ['FMInside: youth development, part 1 (FM20)', 'https://fminside.net/guides/youth-guides/46-youth-development-part-1'],
   fma_fm27:   ['FM-Arena: FM27 match engine, what we know so far (attribute tests per position)', 'https://fm-arena.com/threads/fm27-match-engine-what-we-know-so-far.122/'],
   rs_fm24:    ['RealSport101: FM24 community test suggests only 9 attributes matter', 'https://realsport101.com/football-manager/fm24-only-9-attributes-really-matter-claims-community-test/'],
   si_pace26:  ['SI Community: FM26, can a squad with 20 pace and 20 acceleration win the league?', 'https://community.sports-interactive.com/forums/topic/600169-fm26-can-a-squad-with-20-pace-20-acceleration-and-1-for-everything-else-win-the-league/'],
@@ -296,4 +299,31 @@ const ENGINE_CURVE = {Pac: .75, Acc: .75, Sta: .7, Str: .75, Jum: 1.3};
 const ENGINE_SRC = ['fma_fm27', 'si_pace26', 'rs_fm24', 'fmp_attrs'];
 const engineGroup = code => code === 'GK' ? 'GK' : code === 'DC' ? 'CB' : ['DL', 'DR', 'WBL', 'WBR'].includes(code) ? 'FB' : ['DM', 'MC'].includes(code) ? 'MID' : ['ML', 'MR', 'AML', 'AMR'].includes(code) ? 'W' : code === 'AMC' ? 'AM' : 'ST';
 const engineValue = (a, v) => ENGINE_CURVE[a] ? 20 * (v / 20) ** ENGINE_CURVE[a] : v;
+
+/* Youth development model.
+   curve: typical yearly gain in best-role fit (0-100, where 5 points is one attribute point on average) for an
+   ordinary prospect, by age at the start of the season. Growth is fastest in the mid-teens, slows towards 24
+   and turns into decline after 29. A professional personality, high determination and potential stars still to
+   come speed it up; a poor personality slows it. Physical and technical attributes grow most with training and
+   games, mental attributes keep improving with age, and pace, acceleration, agility, balance, jumping reach and
+   flair are the hardest to add later (innate). */
+const DEV = {
+  maxAge: 21, peak: 25,
+  curve: {15: 4, 16: 4, 17: 3.6, 18: 3.2, 19: 2.7, 20: 2.2, 21: 1.6, 22: 1.1, 23: .6, 24: .3, 25: 0, 26: 0, 27: 0, 28: 0, 29: -.2, 30: -.5, 31: -1, 32: -1.5, 33: -2},
+  persona: [
+    [/temperamental|unambitious|slack|casual|low self-belief|spineless|mercenary|low determination|easily discouraged|unsporting/i, .7],
+    [/model citizen|model professional|perfectionist|resolute|driven|iron willed/i, 1.3],
+    [/fairly professional|fairly determined|fairly ambitious|spirited/i, 1.1],
+    [/professional|determined|ambitious/i, 1.2]
+  ],
+  innate: ['Pac', 'Acc', 'Agi', 'Bal', 'Jum', 'Fla', 'Nat'],
+  src: ['si_youth26', 'fms_train26', 'fmi_youth'],
+  notes: [
+    'The projection grows his best-role fit along a typical age curve: about 3 to 4 points a year in the mid-teens, slowing to almost nothing by 25.',
+    'Personality and determination change the speed: professional, determined or driven players grow up to 30% faster, slack or temperamental ones about 30% slower. Potential stars still to come count too when the export has trustworthy stars.',
+    'The range shows a slower and a faster path. Real development also depends on training facilities, coaches, mentoring and game time, which the export does not show.',
+    'Ready to rotate means he would beat your best current back-up for that slot; ready to start means he would beat the starter, whose own rating is projected too (young starters improve, players over 29 decline).',
+    'Develop as projects each attribute to his peak: trainable attributes grow most, pace, acceleration, agility, balance, jumping reach and flair grow little, so roles built on his natural strengths rank higher.'
+  ]
+};
 
