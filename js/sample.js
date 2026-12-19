@@ -101,11 +101,37 @@ function derivePre(base) {
   });
 }
 
+/* Morale, playing time, hierarchy and match stats for the sample squads */
+function sampleExtras(list, id) {
+  const R = rng(id.length * 131 + list.length), ri = (a, b) => a + Math.floor(R() * (b - a + 1)), pick = a => a[Math.floor(R() * a.length)];
+  const played = id === 'sample-mid' ? 1 : id === 'sample-youth' ? .5 : 0;
+  const q = p => p.stars * 2 + (p.a.Det || 10) / 20;
+  const byQ = [...list].sort((a, b) => q(b) - q(a)), qr = new Map(byQ.map((p, i) => [p, i]));
+  const sen = [...list].sort((a, b) => (b.age * .6 + b.stars * 3 + (b.a.Lea || 10) * .4) - (a.age * .6 + a.stars * 3 + (a.a.Lea || 10) * .4)), hr = new Map(sen.map((p, i) => [p, i]));
+  return list.map(p => {
+    const c = p.pos.split(/[ ,]/)[0], gk = c === 'GK', r = qr.get(p);
+    const h = gk ? ri(186, 197) : /^D/.test(p.pos) && /C/.test(p.pos) ? ri(182, 194) : /ST/.test(p.pos) ? ri(176, 192) : ri(168, 186);
+    const regular = gk ? r === byQ.findIndex(o => o.pos.startsWith('GK')) : r < 14, out = !regular && R() < .25 ? ri(1, 9) : 0;
+    const min = played ? Math.round((regular ? ri(1300, 1980) : r < 22 ? ri(250, 1100) : ri(0, 260)) * played / 10) * 10 : 0;
+    const st = Math.round(min / ri(82, 90)), sub = regular ? ri(0, 3) : ri(0, 6);
+    const att = /ST|AM/.test(p.pos) ? 1 : /M/.test(p.pos) ? .45 : .12;
+    const gls = min ? Math.max(0, Math.round(min / 90 * att * (.15 + p.stars * .06) + ri(-1, 1))) : 0, ast = min ? Math.max(0, Math.round(min / 90 * (att * .5 + .08) * (.2 + p.stars * .04) + ri(-1, 1))) : 0;
+    const rat = min >= 90 ? (6.35 + (p.stars - 2) * .18 + (R() - .5) * .5).toFixed(2) : '-';
+    const unhappy = played && !regular && p.age >= 22 && R() < .45;
+    const hap = !played ? '-' : unhappy ? pick(['Concerned', 'Concerned', 'Disappointed', 'Alienated']) : pick(['Satisfied', 'Happy', 'Happy', 'Very Happy', 'Delighted']);
+    const mor = unhappy ? pick(['Poor', 'Fairly Okay', 'Okay']) : pick(['Good', 'Quite Good', 'Really Good', 'Very Good', 'Superb', 'Fairly Good']);
+    const hi = hr.get(p), hier = id === 'sample-youth' ? 'N/A' : hi === 0 ? 'Team Leader' : hi <= 3 ? 'Highly Influential Player' : hi <= 8 ? 'Influential Player' : 'Others';
+    return [`${h} cm`, mor, hap, hier, min ? `${st}${sub ? ` (${sub})` : ''}` : '0', String(gls), String(ast), String(min), rat, String(min > 900 && R() < .4 ? ri(1, 3) : 0), String(out)];
+  });
+}
+
 function toSnap(list, id, label) {
   const club = list.some(p => p.club);
-  const headers = ['Inf','Player',...(club ? ['Club'] : []),'Nation','Position','Age','Ability','Potential','Personality','Preferred Foot','Transfer Value','Wage','Expires',...ATTRS.map(lab)];
+  const xh = club ? [] : ['Height', 'Morale', 'Playing Time Happiness', 'Hierarchy', 'Appearances', 'Goals', 'Assists', 'Minutes', 'Rating', 'Player of the Match', 'Games Missed In A Row'];
+  const headers = ['Inf','Player',...(club ? ['Club'] : []),'Nation','Position','Age','Ability','Potential','Personality','Preferred Foot','Transfer Value','Wage','Expires',...ATTRS.map(lab),...xh];
   const f = n => String(n).replace('.', ',');
-  const rows = list.map(p => ['', p.name, ...(club ? [p.club] : []), p.nation, p.pos, String(p.age), f(p.stars), f(p.pot), p.pers, p.foot, p.value, p.wage, p.exp, ...ATTRS.map(k => String(p.a[k]))]);
+  const xs = club ? null : sampleExtras(list, id);
+  const rows = list.map((p, i) => ['', p.name, ...(club ? [p.club] : []), p.nation, p.pos, String(p.age), f(p.stars), f(p.pot), p.pers, p.foot, p.value, p.wage, p.exp, ...ATTRS.map(k => String(p.a[k])), ...(xs ? xs[i] : [])]);
   return {id, label, ver: DEFAULT_VERSION, headers, rows, sample: true};
 }
 

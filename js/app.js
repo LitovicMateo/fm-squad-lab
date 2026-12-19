@@ -913,6 +913,273 @@ function posRolesHTML(p) {
     <h4 class="th">${PHASED ? 'In possession' : 'Roles'}</h4>${ip.map(roleRow).join('')}${oop.length ? `<h4 class="th">Out of possession</h4>${oop.map(roleRow).join('')}` : ''}`;
 }
 
+/* ---------- extra export columns: morale, happiness, hierarchy, squad status, match stats ---------- */
+const xcol = (p, re) => { const k = Object.keys(p.x || {}).find(h => re.test(h.trim())); if (k == null) return null; const v = String(p.x[k]).trim(); return v === '' || v === '-' || /^n\/?a$/i.test(v) ? null : v; };
+const xnum = (p, re) => { const v = xcol(p, re); if (v == null) return null; const n = parseFloat(v.replace(',', '.')); return isNaN(n) ? null : n; };
+const hasCol = (ps, re) => ps.some(p => Object.keys(p.x || {}).some(h => re.test(h.trim())));
+const C_MOR = /^morale$/i, C_HAP = /playing time happiness|^happiness$/i, C_HIE = /^(hierarchy|squad hierarchy)$/i, C_APP = /^(appearances|apps)$/i, C_GLS = /^(goals|gls)$/i, C_AST = /^(assists|ast)$/i,
+  C_RAT = /^(av(erage|g)?\.?\s*)?rat(ing)?$/i, C_POM = /^(player of the match|pom|potm)$/i, C_MIS = /games missed in a row/i, C_MIN = /^(minutes|mins|minutes played)$/i,
+  C_SST = /^(squad status|playing time|agreed playing time)$/i, C_CON = /^(condition|fitness)$/i, C_SHP = /sharpness/i;
+const MORALE = ['abysmal', 'extremely poor', 'very poor', 'poor', 'fairly poor', 'okay', 'fairly okay', 'fair', 'fairly good', 'quite good', 'good', 'really good', 'very good', 'extremely good', 'excellent', 'superb', 'perfect'];
+const moraleOf = p => { const v = xcol(p, C_MOR); if (!v) return null; const i = MORALE.indexOf(v.toLowerCase()); return {t: v, i, g: i < 0 ? 'mid' : i <= 4 ? 'low' : i <= 7 ? 'mid' : 'high'}; };
+const HAPPY = ['alienated', 'very unhappy', 'unhappy', 'disappointed', 'concerned', 'satisfied', 'happy', 'very happy', 'delighted'];
+const happyOf = p => { const v = xcol(p, C_HAP); if (!v) return null; const i = HAPPY.indexOf(v.toLowerCase()); return {t: v, i, bad: i >= 0 && i <= 4}; };
+const HIER = {'team leader': 3, 'highly influential player': 2, 'highly influential': 2, 'influential player': 1, 'influential': 1, 'others': 0, 'other': 0};
+const hierOf = p => { const v = xcol(p, C_HIE); if (!v) return null; const i = HIER[v.toLowerCase()]; return i == null ? null : {t: v, i}; };
+/* Squad status he was promised: 3 expects to start, 2 rotation, 1 a prospect, 0 not needed */
+const statusOf = p => { const v = xcol(p, C_SST); if (!v) return null; const i = /star|key|first team|regular starter|important/i.test(v) ? 3 : /squad|rotation|impact|backup|back-up/i.test(v) ? 2 : /prospect|youngster|developing|emergency/i.test(v) ? 1 : /fringe|not needed|surplus/i.test(v) ? 0 : null; return i == null ? null : {t: v, i}; };
+const appsOf = p => { const v = xcol(p, C_APP), m = v && v.match(/(\d+)(?:\s*\((\d+)\))?/); return m ? {st: +m[1], sub: +(m[2] || 0)} : null; };
+const ratingOf = p => xnum(p, C_RAT), goalsOf = p => xnum(p, C_GLS), assistsOf = p => xnum(p, C_AST), potmOf = p => xnum(p, C_POM), missedOf = p => xnum(p, C_MIS);
+const pctOf = (p, re) => { const v = xcol(p, re); if (!v) return null; const n = parseFloat(v); return isNaN(n) ? null : n; };
+const heightCm = p => { const s = String(p.height || xcol(p, /^height$/i) || ''); let m = s.match(/(\d)[.,](\d{2})\s*m/); if (m) return +m[1] * 100 + +m[2]; m = s.match(/(\d{3})\s*cm/); if (m) return +m[1]; m = s.match(/(\d)\s*'\s*(\d{1,2})/); return m ? Math.round((+m[1] * 12 + +m[2]) * 2.54) : null; };
+const BADPERS = DEV.persona[0][0], persMult = p => (DEV.persona.find(([re]) => re.test(p.personality || '')) || [0, 1])[1];
+const plink = p => `<button class="lnk" data-p="${esc(pk(p))}">${esc(p.name)}</button>`;
+const missingCols = names => `<p class="note">Your export has no ${listAnd(names)} column${names.length > 1 ? 's' : ''}. Add ${names.length > 1 ? 'them' : 'it'} to your FM view to see this.</p>`;
+
+/* Each player's standing in the Best XI: starter, first or second back-up somewhere, or fringe */
+function standing(xi) {
+  const M = new Map(), rank = {starter: 0, backup: 1, backup2: 2};
+  for (const s of xi.slots) {
+    if (s.p) M.set(s.p, {k: 'starter', s, lab: `Starts at ${s.code}`});
+    s.back.forEach((b, i) => { const k = i ? 'backup2' : 'backup', cur = M.get(b.p); if (!cur || rank[k] < rank[cur.k]) M.set(b.p, {k, s, lab: `${i ? 'Second' : 'First'} back-up at ${s.code}`}); });
+  }
+  return p => M.get(p) || {k: 'fringe', lab: 'Not in the top two anywhere'};
+}
+const STAND_TAG = {starter: ['Starter', 'G'], backup: ['Back-up', 'P'], backup2: ['Second back-up', 'N'], fringe: ['Fringe', 'U']};
+/* The current season ends at the earliest contract end in the export (contracts run to the summer) */
+function seasonEnd(ps) {
+  const ks = ps.map(p => p.expK).filter(Boolean).sort((a, b) => a - b);
+  if (!ks.length) return null;
+  return Math.floor(ks[0] / 1e4) + (ks[0] % 1e4 > 700 ? 1 : 0);
+}
+const contractWhen = (p, end) => end == null || !p.expK ? null : p.expK <= end * 1e4 + 700 ? 0 : p.expK <= (end + 1) * 1e4 + 700 ? 1 : 2;
+
+/* ---------- squad planning ---------- */
+/* When a young player's projected fit in slot s passes the (also projected) starter */
+function slotEta(p, s, a, m, H) {
+  const v0 = slotFit(p, s.role);
+  if (!v0) return {tS: null, v0: 0};
+  if (!s.p || s.p === p) return {tS: 0, v0};
+  for (let t = 0; t <= H + 1e-9; t += .5) if (devProject(v0, a, t, m) >= devProject(s.s, s.p.ageN ?? 27, t, 1)) return {tS: t, v0};
+  return {tS: null, v0};
+}
+function successorFor(s, young) {
+  let b = null;
+  for (const q of young) {
+    if (q === s.p || q.ageN == null || (s.code === 'GK') !== q.gk) continue;
+    if (q.pos.size && !q.pos.has(s.code) && ![...q.pos].some(c => posDistance(c, s.code) === 1)) continue;
+    const e = slotEta(q, s, q.ageN, devFactors(q).m, Math.max(3, Math.min(8, DEV.peak - q.ageN)));
+    if (e.tS != null && (!b || e.tS < b.e.tS || (e.tS === b.e.tS && e.v0 > b.e.v0))) b = {q, e};
+  }
+  return b;
+}
+function buyProfile(s, xi) {
+  const r = s.role[0], T = Math.max(12, Math.min(18, Math.ceil((xi.avg + 3) / 5)));
+  const phys = Object.entries(ENGINE[engineGroup(r.pos[0])].w).filter(([a, w]) => w >= 2 && !r.key.includes(a)).map(([a]) => a);
+  const parts = [...r.key.map(a => `${FULL[a]} ${T}+`), ...phys.map(a => `${FULL[a]} ${Math.max(12, T - 1)}+`)];
+  return {r, T, txt: `${s.code} · ${r.name} · ${parts.join(', ')} · age 26 or under`};
+}
+function contractAdvice(p, ctx) {
+  const {st, end, wm, xi, medV} = ctx, sd = st(p), w = contractWhen(p, end), age = p.ageN ?? 26;
+  const imp = sd.k === 'starter' || sd.k === 'backup';
+  const dv = age <= DEV.maxAge ? devOutlook(p, xi) : null, prospect = dv && dv.verdict[1] === 'G';
+  const fair = wm?.fair(p), basic = wm && p.wageN != null && p.wageN < wm.floor, ratio = fair && p.wageN && !basic ? p.wageN / fair : null;
+  if (w === 0 || w === 1) {
+    const when = w ? 'next season' : 'this season';
+    if (imp && age >= 31) return ['Renew for a year', 'P', `important, but at ${age} keep it short; contract ends ${when}`];
+    if (imp || prospect) return ['Renew now', 'G', `${prospect && !imp ? 'one of your best prospects' : 'a key player'}${ratio && ratio < 1 / 1.2 ? ' and underpaid, so renew before he asks for more' : ''}; contract ends ${when}`];
+    if (age >= 28 || !(p.valueN > medV)) return ['Let him go', 'U', `not needed and little resale value; contract ends ${when}`];
+    return ['Sell now', 'U', `not needed and his value falls as the contract runs down (ends ${when})`];
+  }
+  if (!imp && !prospect && ratio >= 1.5) return ['Sell or loan', 'U', `paid ${r1d(ratio)}× the fair wage for a ${sd.k === 'fringe' ? 'fringe' : 'back-up'} role`];
+  if (sd.k === 'fringe' && age >= 23 && !prospect) return ['Surplus', 'P', 'not in your top two at any position'];
+  return ['Keep', 'N', ''];
+}
+function renderPlan() {
+  const P = DATA.players, xi = computeXI(), st = standing(xi), end = seasonEnd(P), u = wageUnit(P), wm = wageModel(P);
+  const young = [...P.filter(p => p.ageN != null && p.ageN <= DEV.maxAge), ...(YOUTH ? YOUTH.players : [])];
+  const vals = P.map(p => p.valueN).filter(v => v != null), medV = median(vals) ?? 0;
+  const ctx = {st, end, wm, xi, medV};
+  // depth and successors
+  const cards = xi.slots.map(s => {
+    const b0 = s.back[0], b1 = s.back[1], sc = successorFor(s, young), f = [];
+    if (!s.p) f.push(['low', 'Nobody fits']);
+    else if (!b0 || b0.s < s.s - 8) f.push(['low', b0 ? `No cover: back-up ${Math.round(s.s - b0.s)} points lower` : 'No back-up']);
+    if (s.p?.ageN >= 30) f.push([s.p.ageN >= 32 ? 'low' : 'medium', `Starter is ${s.p.ageN}`]);
+    const w = s.p ? contractWhen(s.p, end) : null;
+    if (w === 0) f.push(['low', 'Starter\'s contract ends this season']); else if (w === 1) f.push(['medium', 'Starter\'s contract ends next season']);
+    if (sc && sc.e.tS <= 2) f.push(['high', `Successor ready in ${sc.e.tS ? etaTxt(sc.e.tS).toLowerCase() : 'no time'}`]);
+    const pl = (p, v) => p ? `${plink(p)} <span class="fit ${fc(v)}">${Math.round(v)}</span> <span class="mut">${p.ageN ?? ''}</span>` : '<span class="mut">nobody</span>';
+    return {s, f, html: `<article class="dp"><div class="dp-h"><b>${s.code}</b> <span class="mut">${roleLabel(s.role)}</span></div>
+      <dl class="dp-l"><div><dt>Starter</dt><dd>${pl(s.p, s.s)}</dd></div><div><dt>Back-up</dt><dd>${pl(b0?.p, b0?.s)}</dd></div><div><dt>Next</dt><dd>${pl(b1?.p, b1?.s)}</dd></div>
+      <div><dt>Successor</dt><dd>${sc ? `${plink(sc.q)} <span class="mut">${sc.q.youth ? 'youth, ' : ''}${sc.q.ageN}, ${sc.e.tS ? `ready in ${etaTxt(sc.e.tS).toLowerCase()}` : 'ready now'}</span>` : '<span class="mut">none in sight</span>'}</dd></div></dl>
+      ${f.length ? `<div class="chips">${f.map(([c, t]) => `<span class="conf c-${c}">${esc(t)}</span>`).join('')}</div>` : ''}</article>`};
+  });
+  const nCover = cards.filter(c => c.f.some(x => /cover|back-up|Nobody/.test(x[1]))).length, nOld = cards.filter(c => c.s.p?.ageN >= 30).length;
+  // contracts
+  const rows = P.map(p => ({p, sd: st(p), adv: contractAdvice(p, ctx), w: contractWhen(p, end), fair: wm?.fair(p)}));
+  const ORD = {G: 0, P: 1, U: 2, N: 3};
+  rows.sort((a, b) => (a.adv[0] === 'Keep') - (b.adv[0] === 'Keep') || (a.p.expK || 9e9) - (b.p.expK || 9e9) || ORD[a.adv[1]] - ORD[b.adv[1]]);
+  const dec = rows.filter(r => r.adv[0] !== 'Keep');
+  // committed wages after each summer
+  const bill = [['Now', P.reduce((a, p) => a + (p.wageN || 0), 0)]];
+  if (end != null) for (let y = end; y < end + 4; y++) bill.push([`After summer ${y}`, P.filter(p => p.expK && p.expK > y * 1e4 + 700).reduce((a, p) => a + (p.wageN || 0), 0)]);
+  const bmax = Math.max(...bill.map(b => b[1]), 1);
+  // selling and buying
+  const sell = rows.filter(r => /Sell|Surplus|Let him go/.test(r.adv[0])).sort((a, b) => (b.p.valueN || 0) - (a.p.valueN || 0)).slice(0, 8);
+  const weak = xi.slots.filter(s => !s.p || s.s < xi.avg - 3 || !s.back[0] || s.back[0].s < s.s - 8);
+  $('#plan-sub').innerHTML = `${xi.slots.length} positions in ${ui.formation}: <b>${nCover}</b> without proper cover, <b>${nOld}</b> with a starter aged 30 or more${end ? `, ${rows.filter(r => r.w === 0).length} contracts ending this season` : ''}.`;
+  $('#plan-body').innerHTML = `<h3>Depth and successors</h3><p class="note">Starter, the next two players and the young player (21 or under${YOUTH ? ', youth team included' : ''}) projected to pass the starter soonest. A back-up more than 8 points below the starter counts as no cover.</p>
+    <div class="dpgrid">${cards.map(c => c.html).join('')}</div>
+    <div class="grid2" style="margin-top:20px">
+      <div class="card"><h3>Wage bill already committed</h3><p class="note">What you will still pay each season from contracts already signed, if nobody is renewed.</p>
+        ${bill.map(([l, v], i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${esc(l)}</span><div class="trk"><i style="width:${Math.max(2, v / bmax * 100)}%"></i></div><b>${fmtMoney(v * u.k, u)}</b></div>`).join('')}
+        <p class="note">${u.lab === 'p/a' ? 'Per year.' : 'Per week.'}${end ? ` The current season is taken to end in summer ${end}, the earliest contract end in your export.` : ' Add Expires to your view to see this by season.'}</p></div>
+      <div class="card"><h3>Sell list</h3>${sell.length ? sell.map((r, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${plink(r.p)}<small class="mut" style="display:block;font-size:13px">${r.p.ageN ?? ''} · ${esc(r.sd.lab)} · ${esc(r.adv[0].toLowerCase())}</small></span><b>${esc(r.p.value || '–')}</b></div>`).join('') : '<p class="note">Nobody stands out as surplus.</p>'}</div>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>What to look for in the transfer market</h3>${weak.length ? `<p class="note">Positions where the starter is more than 3 points below your Best XI average (${Math.round(xi.avg)}) or has no cover. Each line is a profile to enter in FM's Player Search; the attribute target is the level that would lift the position above your average.</p>
+      <div class="tlist">${weak.map(s => { const b = buyProfile(s, xi); return `<article class="tc mini"><div class="tc-h"><b>${s.code} ${esc(b.r.name)}</b><button class="lnk" data-copy="${esc(b.txt)}">Copy</button></div><p class="tc-d">${esc(b.txt)}</p><p class="tc-r">Now: ${s.p ? `${esc(s.p.name)} ${Math.round(s.s)}` : 'nobody'}${s.back[0] ? `, back-up ${esc(s.back[0].p.name)} ${Math.round(s.back[0].s)}` : ''}</p></article>`; }).join('')}</div>` : '<p class="note">Every position has a starter near your average and cover behind him.</p>'}</div>
+    <h3 style="margin-top:24px">Contracts</h3><p class="note">${dec.length} players need a decision. Renew: starters and first back-ups, and prospects heading for your first team. Sell or let go: players outside your top two whose contracts are running down. Fair wage comes from the Salaries tab.</p>
+    <div class="scroll"><table class="stack"><thead><tr>${['Player', 'Age', 'Standing', 'Wage', 'Against fair', 'Value', 'Expires', 'Advice'].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(r => { const ratio = r.fair && r.p.wageN && !(wm && r.p.wageN < wm.floor) ? r.p.wageN / r.fair : null, v = ratio ? wageVerdict(ratio) : null, t = STAND_TAG[r.sd.k];
+      return `<tr${r.adv[0] === 'Keep' ? ' class="dim"' : ''}><td data-l="Player">${plink(r.p)}</td><td data-l="Age">${esc(r.p.age || '')}</td><td data-l="Standing"><span class="verdict v-${t[1]}">${t[0]}</span> <span class="mut">${r.sd.s ? r.sd.s.code : ''}</span></td>
+      <td data-l="Wage">${esc(r.p.wage || '–')}</td><td data-l="Against fair">${v ? `<span class="w-${WCLS[v[1]]}">${esc(v[0])}</span>` : '<span class="mut">–</span>'}</td><td data-l="Value">${esc(r.p.value || '–')}</td>
+      <td data-l="Expires">${esc(r.p.expires || '–')}</td><td data-l="Advice"><span class="verdict v-${r.adv[1]}">${r.adv[0]}</span> <span class="mut">${esc(r.adv[2])}</span></td></tr>`; }).join('')}</tbody></table></div>`;
+}
+
+/* ---------- dressing room ---------- */
+function renderRoom() {
+  const P = DATA.players, xi = computeXI(), st = standing(xi);
+  const has = {m: hasCol(P, C_MOR), h: hasCol(P, C_HAP), hi: hasCol(P, C_HIE), s: hasCol(P, C_SST)};
+  const mor = P.map(p => moraleOf(p)).filter(Boolean), hap = P.map(p => happyOf(p)).filter(Boolean);
+  const imp = p => ({starter: 3, backup: 2, backup2: 1, fringe: 0})[st(p).k];
+  // who needs attention
+  const risks = [];
+  for (const p of P) {
+    const m = moraleOf(p), h = happyOf(p), hi = hierOf(p), ss = statusOf(p), sd = st(p), why = [];
+    if (h?.bad) why.push(sd.k === 'starter' ? `${h.t} with his playing time although he starts in your Best XI: check he is actually getting those starts` : `${h.t} with his playing time: give him games, loan him or sell him`);
+    if (ss && ss.i >= 3 && (sd.k === 'backup2' || sd.k === 'fringe')) why.push(`promised ${ss.t.toLowerCase()} status but ${sd.k === 'fringe' ? 'outside your top two' : 'only a second back-up'}: he will expect more`);
+    if (m?.g === 'low') why.push(`${m.t.toLowerCase()} morale`);
+    if (!why.length) continue;
+    if (hi?.i >= 1) why.push(`${hi.t.toLowerCase()}, so his mood spreads`);
+    risks.push({p, why, score: imp(p) * 2 + (hi?.i || 0) * 2 + (h?.bad ? 2 : 0) + (m?.g === 'low' ? 1 : 0)});
+  }
+  risks.sort((a, b) => b.score - a.score);
+  // hierarchy
+  const lead = P.map(p => ({p, h: hierOf(p)})).filter(x => x.h && x.h.i >= 1).sort((a, b) => b.h.i - a.h.i);
+  // captain
+  const cap = P.map(p => {
+    const h = hierOf(p), sd = st(p), pm = persMult(p), pros = [];
+    let s = (p.a.Lea ?? 10) * 2 + (p.a.Det ?? 10) + (h?.i || 0) * 3 + ((p.ageN ?? 0) >= 24 ? 2 : 0) + (sd.k === 'starter' ? 3 : sd.k === 'backup' ? 1 : -2) + (pm > 1 ? 2 : pm < 1 ? -6 : 0);
+    if (p.a.Lea != null) pros.push(`Leadership ${p.a.Lea}`);
+    if (p.a.Det != null) pros.push(`Determination ${p.a.Det}`);
+    if (h) pros.push(h.t);
+    pros.push(sd.k === 'starter' ? 'in your Best XI' : sd.k === 'backup' ? 'first back-up' : 'not a regular');
+    if (p.personality) pros.push(p.personality);
+    return {p, s, pros};
+  }).sort((a, b) => b.s - a.s).slice(0, 3);
+  // mentoring: young players with a senior of the same position group and good character
+  const grp = p => p.gk ? 'GK' : engineGroup(rolesFor(p)[0]?.r.pos[0] || 'MC');
+  const mentors = P.filter(p => (p.ageN ?? 0) >= 24 && !BADPERS.test(p.personality || '') && st(p).k !== 'fringe')
+    .map(p => ({p, s: persMult(p) * 10 + (p.a.Det ?? 10) + (p.a.Lea ?? 10) * .5 + (hierOf(p)?.i || 0) * 2, kids: []})).sort((a, b) => b.s - a.s);
+  const pkOf = new Map(P.filter(p => (p.ageN ?? 99) <= DEV.maxAge).map(p => [p, devOutlook(p, xi)?.pk[1] ?? 0]));
+  const kids = [...pkOf.keys()].sort((a, b) => pkOf.get(b) - pkOf.get(a)).slice(0, 15);
+  for (const k of kids) {
+    const g = grp(k), near = {CB: ['FB', 'MID'], FB: ['CB', 'W'], MID: ['CB', 'AM'], W: ['AM', 'FB', 'ST'], AM: ['MID', 'W', 'ST'], ST: ['AM', 'W'], GK: []}[g] || [];
+    const m = mentors.find(x => x.kids.length < 3 && grp(x.p) === g) || mentors.find(x => x.kids.length < 3 && near.includes(grp(x.p)));
+    if (m) m.kids.push(k);
+  }
+  const groups = mentors.filter(x => x.kids.length);
+  const avoidM = P.filter(p => BADPERS.test(p.personality || '') && (p.ageN ?? 0) >= 22);
+  const cnt = g => mor.filter(m => m.g === g).length;
+  $('#room-sub').innerHTML = has.m || has.h ? `${has.m ? `Morale: <b>${cnt('high')}</b> good, ${cnt('mid')} middling, <b>${cnt('low')}</b> low.` : ''} ${has.h ? `<b>${hap.filter(h => h.bad).length}</b> unhappy with their playing time.` : ''}` : '';
+  const miss = [...(has.m ? [] : ['Morale']), ...(has.h ? [] : ['Playing Time Happiness']), ...(has.hi ? [] : ['Hierarchy'])];
+  $('#room-body').innerHTML = `${miss.length ? missingCols(miss) : ''}
+    <div class="grid2"><div class="card"><h3>Needs your attention</h3>${risks.length ? `<div class="tlist">${risks.slice(0, 10).map(r => `<article class="tc mini"><div class="tc-h"><b>${plink(r.p)}</b><span class="verdict v-${STAND_TAG[st(r.p).k][1]}">${STAND_TAG[st(r.p).k][0]}</span></div><p class="tc-d">${esc(cap1(r.why.join('; ')))}.</p></article>`).join('')}</div>` : '<p class="note">Nobody is unhappy or low on morale.</p>'}
+      ${has.s ? '' : '<p class="note">Add Squad Status (the playing time you promised) to your view to also catch players promised more than they get.</p>'}</div>
+      <div class="card"><h3>Captain</h3><p class="note">Leadership, determination, his place in the hierarchy, a regular place in the team and a good personality.</p>
+        ${cap.map((c, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${plink(c.p)}<small class="mut" style="display:block;font-size:13px">${esc(c.pros.join(' · '))}</small></span></div>`).join('')}
+        <h3 style="margin-top:18px">Hierarchy</h3>${lead.length ? lead.map(x => { const m = moraleOf(x.p), h = happyOf(x.p); return `<div class="rr"><span>${plink(x.p)}<small class="mut" style="display:block;font-size:13px">${esc(x.h.t)}${m ? ` · morale ${esc(m.t.toLowerCase())}` : ''}${h ? ` · ${esc(h.t.toLowerCase())} with minutes` : ''}</small></span></div>`; }).join('') : '<p class="note">No hierarchy in this export.</p>'}</div></div>
+    <div class="card" style="margin-top:16px"><h3>Mentoring groups</h3><p class="note">Young players pick up the personality of the experienced players they are grouped with. Each group pairs your best prospects (up to 15, aged 21 or under, by projected peak) with a regular aged 24 or more from the same area of the pitch and with a good personality, at most three per mentor.</p>
+      ${groups.length ? `<div class="dpgrid">${groups.map(g => `<article class="dp"><div class="dp-h"><b>${plink(g.p)}</b> <span class="mut">${esc(g.p.personality || '')}${g.p.a.Det != null ? ` · Det ${g.p.a.Det}` : ''}</span></div><ul class="dvf">${g.kids.map(k => `<li>${plink(k)} <span class="mut">${k.ageN} · ${esc(k.posStr || '')}</span></li>`).join('')}</ul></article>`).join('')}</div>` : '<p class="note">No suitable mentors or no young players in the squad.</p>'}
+      ${avoidM.length ? `<p class="note"><b>Keep away from young players:</b> ${avoidM.map(p => `${esc(p.name)} (${esc(p.personality)})`).join(', ')}.</p>` : ''}</div>`;
+}
+const cap1 = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+
+/* ---------- matches: form, set pieces, rotation ---------- */
+const SETPIECE = [
+  ['Corners', {Cor: 2, Cro: 1, Tec: 1}],
+  ['Direct free kicks', {Fre: 2, Tec: 1, Lon: 1, Cmp: .5}],
+  ['Penalties', {Pen: 2, Cmp: 1.5, Fin: .5}],
+  ['Long throws', {LTh: 1}],
+  ['Aerial targets in attack', {Jum: 1.5, Hea: 1.5, Str: 1, Bra: .5, OtB: .5}],
+  ['Markers at defending set pieces', {Jum: 1, Hea: 1, Mar: 1, Str: 1, Pos: .5, Cnt: .5}]
+];
+function renderGames() {
+  const P = DATA.players, xi = computeXI(), st = standing(xi), inXI = new Set(xi.slots.map(s => s.p).filter(Boolean));
+  const has = {r: hasCol(P, C_RAT), min: hasCol(P, C_MIN), g: hasCol(P, C_GLS), mis: hasCol(P, C_MIS)};
+  // form against quality
+  const pts = P.map(p => ({p, x: rolesFor(p)[0]?.v, y: ratingOf(p), min: minutesOf(p)})).filter(o => o.x != null && o.y != null && o.min >= 270);
+  let chart = '', above = [], below = [];
+  if (pts.length >= 5) {
+    const n = pts.length, mx = pts.reduce((a, o) => a + o.x, 0) / n, my = pts.reduce((a, o) => a + o.y, 0) / n;
+    const sxx = pts.reduce((a, o) => a + (o.x - mx) ** 2, 0), b = sxx ? pts.reduce((a, o) => a + (o.x - mx) * (o.y - my), 0) / sxx : 0, a0 = my - b * mx;
+    pts.forEach(o => { o.e = a0 + b * o.x; o.r = o.y - o.e; o.k = o.r >= .15 ? 'up' : o.r <= -.15 ? 'dn' : 'mid'; });
+    above = pts.filter(o => o.k === 'up').sort((u, v) => v.r - u.r); below = pts.filter(o => o.k === 'dn').sort((u, v) => u.r - v.r);
+    const W = 560, H = 340, m = {l: 46, r: 14, t: 12, b: 42}, x0 = Math.floor(Math.min(...pts.map(o => o.x)) / 5) * 5, x1 = Math.ceil(Math.max(...pts.map(o => o.x)) / 5) * 5;
+    const y0 = Math.floor(Math.min(...pts.map(o => o.y)) * 5) / 5 - .1, y1 = Math.ceil(Math.max(...pts.map(o => o.y)) * 5) / 5 + .1;
+    const X = v => m.l + (v - x0) / (x1 - x0 || 1) * (W - m.l - m.r), Y = v => m.t + (y1 - v) / (y1 - y0 || 1) * (H - m.t - m.b), f1 = v => v.toFixed(1);
+    let g = '';
+    for (let v = x0; v <= x1; v += 5) g += `<line class="gl" x1="${f1(X(v))}" x2="${f1(X(v))}" y1="${m.t}" y2="${H - m.b}"/><text x="${f1(X(v))}" y="${H - m.b + 16}" text-anchor="middle">${v}</text>`;
+    for (let v = Math.ceil(y0 * 5) / 5; v <= y1 + 1e-9; v += .2) g += `<line class="gl" x1="${m.l}" x2="${W - m.r}" y1="${f1(Y(v))}" y2="${f1(Y(v))}"/><text x="${m.l - 6}" y="${f1(Y(v) + 4)}" text-anchor="end">${v.toFixed(1)}</text>`;
+    const labs = new Set([...above.slice(0, 3), ...below.slice(0, 3)]);
+    chart = `<div class="gchart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Average rating against best role fit for ${n} players">${g}
+      <text x="${(W + m.l) / 2}" y="${H - 6}" text-anchor="middle">Best role fit</text><text x="12" y="${(H - m.b) / 2}" text-anchor="middle" transform="rotate(-90 12 ${(H - m.b) / 2})">Average rating</text>
+      <line class="gfit" x1="${f1(X(x0))}" y1="${f1(Y(a0 + b * x0))}" x2="${f1(X(x1))}" y2="${f1(Y(a0 + b * x1))}"/>
+      ${pts.map(o => `<circle class="gd g-${o.k}" cx="${f1(X(o.x))}" cy="${f1(Y(o.y))}" r="6" tabindex="0" data-tip="${esc(`${o.p.name}|Rating ${o.y.toFixed(2)}, expected ${o.e.toFixed(2)}|Best role fit ${Math.round(o.x)} · ${o.min} minutes`)}"/>`).join('')}
+      ${[...labs].map(o => `<text class="glab" x="${f1(X(o.x) + 9)}" y="${f1(Y(o.y) + 4)}">${esc(short(o.p.name))}</text>`).join('')}</svg>
+      <div class="wtip gtip" hidden></div></div>
+      <div class="wlegend"><span><i class="wdot under"></i>Above what his attributes predict</span><span><i class="wdot fair"></i>As expected</span><span><i class="wdot over"></i>Below</span></div>`;
+  }
+  const per90 = o => { const g = goalsOf(o.p) || 0, a = assistsOf(o.p) || 0; return o.min ? ((g + a) / o.min * 90).toFixed(2) : null; };
+  const fl = (L, up) => L.slice(0, 6).map((o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${plink(o.p)}<small class="mut" style="display:block;font-size:13px">Rating ${o.y.toFixed(2)} against ${o.e.toFixed(2)} expected · ${o.min} min${has.g && per90(o) ? ` · ${per90(o)} goals + assists per 90` : ''}</small></span><b class="${up ? 'gain-up' : 'gain-dn'}">${up ? '+' : '−'}${Math.abs(o.r).toFixed(2)}</b></div>`).join('');
+  // set pieces
+  const out = available().filter(p => !p.gk);
+  const sp = SETPIECE.map(([t, w]) => {
+    const ks = Object.keys(w);
+    const L = out.filter(p => ks.every(k => p.a[k] != null)).map(p => { let s = 0, ws = 0; for (const k of ks) { s += p.a[k] * w[k]; ws += w[k]; } const hc = /Aerial|Markers/.test(t) ? heightCm(p) : null; return {p, v: s / ws + (hc ? (hc - 183) / 10 : 0) + (inXI.has(p) ? .4 : 0), hc}; }).sort((a, b) => b.v - a.v).slice(0, 3);
+    return {t, ks, L};
+  }).filter(x => x.L.length && !(x.t === 'Long throws' && x.L[0].p.a.LTh < 13));
+  // rotation and load
+  const mins = P.map(p => ({p, m: minutesOf(p)})).filter(o => o.m != null), maxM = Math.max(1, ...mins.map(o => o.m));
+  const load = mins.filter(o => o.m >= maxM * .75).map(o => { const p = o.p, why = []; if (!p.gk && (p.a.Nat ?? 20) <= 12) why.push(`Natural fitness ${p.a.Nat}`); if (!p.gk && (p.a.Sta ?? 20) <= 12) why.push(`Stamina ${p.a.Sta}`); if ((p.ageN ?? 0) >= 31) why.push(`${p.ageN} years old`); const c = pctOf(p, C_CON); if (c != null && c < 85) why.push(`condition ${c}%`); return {...o, why}; }).sort((a, b) => b.why.length - a.why.length || b.m - a.m);
+  const missing = P.map(p => ({p, n: missedOf(p)})).filter(o => o.n >= 1 && (st(o.p).k === 'starter' || st(o.p).k === 'backup' || (minutesOf(o.p) ?? 0) >= 450)).sort((a, b) => b.n - a.n);
+  const rest = xi.slots.filter(s => s.p && s.back[0] && s.s - s.back[0].s <= 4).map(s => ({s, d: s.s - s.back[0].s}));
+  const miss = [...(has.r ? [] : ['Rating']), ...(has.min ? [] : ['Minutes']), ...(has.g ? [] : ['Goals', 'Assists'])];
+  $('#games-sub').innerHTML = pts.length >= 5 ? `${pts.length} players with 270 minutes or more: <b>${above.length}</b> playing above what their attributes predict, <b>${below.length}</b> below.` : '';
+  $('#games-body').innerHTML = `${miss.length ? missingCols(miss) : ''}
+    <div class="card"><h3>Form against quality</h3>${chart ? `<p class="note">Each dot is a player's average rating against his best role fit. The line is what the squad's ratings predict for that fit, so players above it are doing more than their attributes suggest.</p>${chart}` : '<p class="note">Needs ratings and minutes for at least five players with 270 minutes or more.</p>'}</div>
+    ${chart ? `<div class="grid2" style="margin-top:16px"><div class="card"><h3>Above expectations</h3><p class="note">Keep them in their role; if a player stands out for months, his attributes may be about to grow.</p>${above.length ? fl(above, true) : '<p class="note">Nobody.</p>'}</div>
+      <div class="card"><h3>Below expectations</h3><p class="note">Worth checking his role, his morale or whether he needs a rest.</p>${below.length ? fl(below, false) : '<p class="note">Nobody.</p>'}</div></div>` : ''}
+    <h3 style="margin-top:24px">Set pieces</h3><p class="note">From players available for selection, with a small bonus for those in your Best XI so the taker is on the pitch.${sp.some(x => /Aerial/.test(x.t)) && !P.some(p => heightCm(p)) ? ' Add Height to your view to weigh height for aerial threats.' : ''}</p>
+    <div class="dpgrid">${sp.map(x => `<article class="dp"><div class="dp-h"><b>${x.t}</b></div><ol class="spl">${x.L.map(o => `<li>${plink(o.p)}${inXI.has(o.p) ? ' <span class="conf c-high">Best XI</span>' : ''}<small class="mut">${x.ks.map(k => `${lab(k)} ${o.p.a[k]}`).join(' · ')}${o.hc ? ` · ${o.hc} cm` : ''}</small></li>`).join('')}</ol></article>`).join('')}</div>
+    <div class="grid2" style="margin-top:20px">
+      <div class="card"><h3>Workload</h3>${load.length ? `<p class="note">Players with the most minutes (three quarters of the top figure or more). Rest the ones with low natural fitness or stamina, or over 30, in easier games.</p>${load.slice(0, 8).map((o, i) => `<div class="rr${i === 0 && o.why.length ? ' first' : ''}"><span>${plink(o.p)}<small class="mut" style="display:block;font-size:13px">${o.why.length ? esc(o.why.join(' · ')) : 'no warning signs'}</small></span><div class="trk"><i style="width:${o.m / maxM * 100}%"></i></div><b>${o.m}</b></div>`).join('')}` : missingCols(['Minutes'])}</div>
+      <div class="card"><h3>Easy to rotate</h3>${rest.length ? `<p class="note">Best XI positions where the back-up is within 4 points, so the starter can rest at little cost.</p>${rest.map(r => `<div class="rr"><span><b>${r.s.code}</b> ${plink(r.s.p)} → ${plink(r.s.back[0].p)}</span><b class="gain-dn">${Math.round(r.d) ? `−${Math.round(r.d)}` : '0'}</b></div>`).join('')}` : '<p class="note">No position has a back-up within 4 points of the starter.</p>'}
+        ${has.mis ? `<h3 style="margin-top:18px">Missing games</h3><p class="note">Starters, first back-ups and players with 450 minutes or more who have missed recent games, often through injury.</p>${missing.length ? missing.slice(0, 8).map(o => `<div class="rr"><span>${plink(o.p)}<small class="mut" style="display:block;font-size:13px">${o.n} game${o.n === 1 ? '' : 's'} in a row${inXI.has(o.p) ? ' · in your Best XI: untick Available on his page if he is injured' : ''}</small></span></div>`).join('') : '<p class="note">Nobody has missed recent games.</p>'}` : ''}</div>
+    </div>`;
+}
+const gTip = e => {
+  const d = e.target.closest?.('.gchart .gd'), tip = $('.gtip');
+  if (!tip) return;
+  if (!d) { if (!e.target.closest?.('.gchart')) tip.hidden = true; return; }
+  const [a, b, c] = d.dataset.tip.split('|');
+  tip.innerHTML = `<b>${esc(a)}</b><span>${esc(b)}</span><span class="mut">${esc(c)}</span>`;
+  const box = d.closest('.gchart').getBoundingClientRect(), r = d.getBoundingClientRect();
+  tip.style.left = `${Math.min(box.width - 190, Math.max(0, r.left - box.left + 12))}px`; tip.style.top = `${Math.max(0, r.top - box.top - 70)}px`; tip.hidden = false;
+};
+['pointerover', 'focusin'].forEach(ev => document.addEventListener(ev, gTip));
+
 /* ---------- under-19s ---------- */
 const U19_AGE = 19;
 const minutesOf = p => { const k = Object.keys(p.x).find(h => /^(minutes|mins|minutes played)$/i.test(h.trim())); if (!k) return null; const n = parseInt(String(p.x[k]).replace(/\D/g, ''), 10); return isNaN(n) ? null : n; };
@@ -1240,8 +1507,8 @@ async function copyText(text) {
 }
 
 /* ---------- shell ---------- */
-const TABS = ['xi', 'tactics', 'squad', 'wages', 'u19', 'scout', 'player', 'matrix', 'compare', 'growth', 'roles', 'import'];
-const R = {xi: renderXI, tactics: renderTactics, squad: renderSquad, wages: renderWages, u19: renderU19, scout: renderScout, player: renderPlayer, matrix: renderMatrix, compare: renderCompare, growth: renderGrowth, roles: renderRoles, import: renderImport};
+const TABS = ['xi', 'tactics', 'squad', 'plan', 'wages', 'room', 'games', 'u19', 'scout', 'player', 'matrix', 'compare', 'growth', 'roles', 'import'];
+const R = {xi: renderXI, tactics: renderTactics, squad: renderSquad, plan: renderPlan, wages: renderWages, room: renderRoom, games: renderGames, u19: renderU19, scout: renderScout, player: renderPlayer, matrix: renderMatrix, compare: renderCompare, growth: renderGrowth, roles: renderRoles, import: renderImport};
 function render() {
   const cur = S.snaps.find(s => s.id === S.cur);
   $('#ds').innerHTML = squadSnaps().map(s => `<option value="${esc(s.id)}"${s.id === S.cur ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
@@ -1266,6 +1533,7 @@ document.addEventListener('click', async e => {
   const t = e.target;
   let el;
   if ((el = t.closest('[data-ppos]'))) { S.plPos = el.dataset.ppos; const p = findP(S.sel); if (p) { $('#pl-pos-pitch').innerHTML = posPitchHTML(p); $('#pl-pos-roles').innerHTML = posRolesHTML(p); $(`[data-ppos="${S.plPos}"]`)?.focus(); } return; }
+  if ((el = t.closest('[data-copy]'))) { try { await navigator.clipboard.writeText(el.dataset.copy); el.textContent = 'Copied'; } catch (err) { el.textContent = 'Copy failed: select the text'; } return; }
   if ((el = t.closest('[data-p]'))) { S.sel = el.dataset.p; go('player'); return; }
   if ((el = t.closest('[data-tag]'))) { const k = el.dataset.tag; ui.tags = ui.tags.includes(k) ? ui.tags.filter(x => x !== k) : [...ui.tags, k]; S.style = null; saveUI(); renderTactics(); return; }
   if ((el = t.closest('[data-style]'))) { S.style = el.dataset.style; renderTactics(); return; }

@@ -5,7 +5,10 @@ A squad analysis tool for Football Manager exports. Drop in a player export and 
 - **Best XI**: the strongest lineup for a formation, shown on a pitch, with a depth chart and the weakest spots.
 - **Tactics** (FM26): pick the kind of football you want with tags (press high, sit deep, keep the ball, counter-attack and more). The app ranks ten playing styles by how well they match your picks and how well your squad fits them, then shows the mentality, team instructions in and out of possession, the in-possession and out-of-possession role for every slot, your best XI for it, the players who suit it, weak links and retraining ideas.
 - **Squad**: sortable table with each player's best role, age profile, contracts ending and thin positions.
+- **Planning**: depth at every position of your Best XI (starter, next two and the young player projected to take over), warnings for thin cover, ageing starters and expiring contracts, the wage bill already committed for coming seasons, a sell list, transfer-market search profiles for weak positions, and renew/sell/let go advice for every contract.
 - **Salaries**: every player's wage against a fair wage estimated from your own squad's wage structure (best-role fit, age and position), with a chart, the biggest overpays and best value, and the difference in money and percent. Switch to your scouting list to see who would fit your wage structure.
+- **Dressing room**: players who need attention (unhappy with playing time, low morale, influential), the hierarchy, captain candidates and suggested mentoring groups. Needs Morale, Playing Time Happiness and Hierarchy in the export.
+- **Matches**: average rating against what a player's attributes predict (who is over- or under-performing), set-piece takers and aerial targets, workload and who is easy to rotate, and players missing games. Needs Rating, Minutes, Goals and Assists in the export.
 - **U19**: your youth team (imported separately, so it stays out of the Best XI) and senior players aged 19 or under: the best young lineup in your formation, how close each one is to the first team, and who might need a loan for games. Shows minutes and attribute gains when the export has them.
 - **Scouting**: import a scouting export (a Player Search or shortlist) beside your squad. Each scouted player is scored in every slot of your Best XI and compared with your starter there. Tick players to see your Best XI with them in it, open them on the Player tab, or compare them with your current options.
 - **Player**: development outlook for players aged 21 or under (projected peak, how many seasons until they can rotate or start in your Best XI, which role to develop them into and what to train), a pitch of every position with his best role fit there (click one for all its roles), attribute radar, best roles in and out of possession, colour-coded attributes, traits worth training or training out (each checked against the attributes it relies on, choosing between clashing traits such as Places Shots and Shoots With Power), and which new positions he could realistically retrain for (age, room to grow, how close the position is).
@@ -38,6 +41,10 @@ Open `index.html` in a browser. That's it.
 4. After a minute the site is live at `https://<your-username>.github.io/fm-squad-lab/`.
 
 The empty `.nojekyll` file tells GitHub Pages to serve the files as they are.
+
+## Error reports
+
+`js/hub.js` sends uncaught errors from the live site to Project Hub (`fm-squad` project). Put the project's ingest key from the hub's settings page in `HUB_INGEST_KEY`. The key is public by design: all it allows is sending error reports. Nothing is sent from `localhost` or `file://`.
 
 ## Adding or changing things
 
