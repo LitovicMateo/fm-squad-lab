@@ -94,9 +94,11 @@ function setData(id) {
   DATA = d;
   loadRoles(s.ver || DEFAULT_VERSION);
   pickScout(); pickYouth();
+  if (S.boot) { S.boot = false; applyRoute(); }
   if (!findP(S.sel)) S.sel = null;
   S.cmp = S.cmp.filter(n => findP(n));
   render();
+  syncURL(false);
 }
 
 /* ---------- best XI ---------- */
@@ -227,6 +229,43 @@ function radar(ps, cols) {
 }
 
 /* ---------- player ---------- */
+/* Scroll a horizontal strip so its current item is visible (narrow screens) */
+const showCur = (strip, cur) => { const t = $(strip), b = t?.querySelector(cur); if (t && b && t.scrollWidth > t.clientWidth) t.scrollLeft = b.offsetLeft - t.offsetLeft - 24; };
+const PLTABS = [['overview', 'Overview'], ['positions', 'Positions'], ['attributes', 'Attributes'], ['traits', 'Traits'], ['development', 'Development']];
+/* Stable player ids for the URL: the export's UID when it has one, else the name; scouted and youth players get a prefix */
+const slug = t => fold(t).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'player';
+let PIDX = null;
+function pidIndex() {
+  if (PIDX && PIDX.d === DATA && PIDX.y === YOUTH && PIDX.s === SCOUT) return PIDX;
+  const byId = new Map(), byP = new Map();
+  const add = (ps, pre) => { for (const p of ps || []) { const u = xcol(p, /^(uid|unique id|player id)$/i); let id = pre + (u ? slug(u) : slug(p.name)), n = 2; while (byId.has(id)) id = `${pre}${slug(p.name)}-${n++}`; byId.set(id, p); byP.set(p, id); } };
+  add(DATA?.players, ''); add(YOUTH?.players, 'y-'); add(SCOUT?.players, 's-');
+  return PIDX = {d: DATA, y: YOUTH, s: SCOUT, byId, byP};
+}
+const pid = p => pidIndex().byP.get(p);
+/* The URL holds the view, and on the Player view the player and section: #player/toni-fruk/traits */
+const routeHash = () => { const p = S.tab === 'player' ? findP(S.sel) : null; return p ? `#player/${pid(p)}${S.plTab && S.plTab !== 'overview' ? '/' + S.plTab : ''}` : '#' + S.tab; };
+let LASTH = null;
+function syncURL(push) { const h = routeHash(); if (location.hash !== h) { try { history[push ? 'pushState' : 'replaceState'](null, '', h); } catch (e) {} } LASTH = location.hash; }
+function applyRoute() {
+  const [t, id, sub] = decodeURIComponent(location.hash.slice(1)).split('/');
+  if (!TABS.includes(t)) return false;
+  S.tab = t;
+  if (t === 'player' && id) { const p = pidIndex().byId.get(id); if (p) S.sel = pk(p); S.plTab = PLTABS.some(([k]) => k === sub) ? sub : 'overview'; }
+  return true;
+}
+function stepPlayer(d) {
+  const v = [...$('#pl-sel').options].map(o => o.value).filter(Boolean), i = v.indexOf(S.sel);
+  if (!v.length) return;
+  S.sel = v[(i + d + v.length) % v.length]; renderPlayer(); syncURL(true);
+}
+function showPlTab(k, focus) {
+  S.plTab = k;
+  document.querySelectorAll('.ptabs [role=tab]').forEach(b => { const on = b.dataset.pltab === k; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
+  document.querySelectorAll('.ptab').forEach(el => { el.hidden = el.id !== 'pt-' + k; });
+  showCur('.ptabs', '[aria-selected=true]');
+  syncURL(false);
+}
 function renderPlayer() {
   const P = DATA.players;
   if (!findP(S.sel)) S.sel = [...P].sort((a, b) => (rolesFor(b)[0]?.v ?? 0) - (rolesFor(a)[0]?.v ?? 0))[0]?.name;
@@ -244,22 +283,27 @@ function renderPlayer() {
   const row = (o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span><b>${o.r.ab}</b> ${esc(o.r.name)}</span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`;
   const oop = PHASED ? rolesFor(p, 'oop') : [];
   const ex = Object.entries(p.x);
+  const adv = adviceHTML(p, top?.r, oop[0]?.r), dv = devHTML(p);
+  if (!PLTABS.some(([k]) => k === S.plTab)) S.plTab = 'overview';
+  const panel = (k, html) => `<div class="ptab" role="tabpanel" id="pt-${k}" aria-labelledby="ptb-${k}"${S.plTab === k ? '' : ' hidden'}>${html}</div>`;
   $('#pl-body').innerHTML = `<div class="ph"><div><h2>${esc(p.name)}${p.scout ? ' <span class="verdict v-N">Scouted</span>' : p.youth ? ' <span class="verdict v-N">Youth team</span>' : ''}</h2><p class="mut">${meta.map(esc).join(' · ')}</p></div>
     <div class="facts">${facts.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div></div>
-    <div class="grid2"><div class="card">${radar([p], ['var(--c1)'])}</div>
+    <div class="ptabs" role="tablist" aria-label="Player sections">${PLTABS.map(([k, t]) => `<button role="tab" id="ptb-${k}" aria-controls="pt-${k}" aria-selected="${S.plTab === k}" tabindex="${S.plTab === k ? 0 : -1}" data-pltab="${k}">${t}</button>`).join('')}</div>
+    ${panel('overview', `<div class="grid2"><div class="card">${radar([p], ['var(--c1)'])}</div>
     <div class="card"><h3>${PHASED ? 'Best roles in possession' : 'Best roles'}</h3>${rl.slice(0, PHASED ? 5 : 8).map(row).join('')}
     ${oop.length ? `<h3 style="margin-top:18px">Best roles out of possession</h3>${oop.slice(0, 4).map(row).join('')}` : ''}
     ${ideas.length ? `<h3 style="margin-top:18px">Worth retraining for</h3><p class="note">Roles in positions they don't play yet, within 3 points of their best.</p>${ideas.map((o, i) => row(o, i + 1)).join('')}` : ''}</div></div>
-    ${devHTML(p)}
-    <div class="grid2 posgrid" style="margin-top:16px"><div class="card"><h3>Positions</h3><div class="pitch ppitch" id="pl-pos-pitch">${posPitchHTML(p)}</div>
+    ${fits.length ? `<div class="card" style="margin-top:16px"><h3>How they would fit your Best XI${p.scout ? ` <span class="verdict v-${scoutVerdict(fits[0], p)[1]}">${scoutVerdict(fits[0], p)[0]}</span>` : ''}</h3>${fits.map((o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${slotTag(o.s)}<small class="mut" style="display:block;font-size:13px"><span class="${gainCls(o.gain)}">${signed(o.gain)}</span> against ${o.s.p ? `${esc(o.s.p.name)} (${Math.round(o.s.s)})` : 'nobody'}</small></span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`).join('')}<p class="note" style="margin-top:10px">${p.scout ? 'Scouted player' : 'Youth team player'}. Their three best slots in your Best XI in ${ui.formation}, against the player who starts there.</p></div>` : ''}`)}
+    ${panel('positions', `<div class="grid2 posgrid"><div class="card"><h3>Positions</h3><div class="pitch ppitch" id="pl-pos-pitch">${posPitchHTML(p)}</div>
       <div class="plegend"><span><i class="lr nat"></i>Plays there</span><span><i class="lr could"></i>Fits, needs retraining</span><span><i class="lr weak"></i>Weaker</span></div>
       <p class="note">The number is his best role fit at each position. Click a position to see all its roles.</p></div>
-      <div class="card" id="pl-pos-roles">${posRolesHTML(p)}</div></div>
-    ${fits.length ? `<div class="card" style="margin-top:16px"><h3>How they would fit your Best XI${p.scout ? ` <span class="verdict v-${scoutVerdict(fits[0], p)[1]}">${scoutVerdict(fits[0], p)[0]}</span>` : ''}</h3>${fits.map((o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span>${slotTag(o.s)}<small class="mut" style="display:block;font-size:13px"><span class="${gainCls(o.gain)}">${signed(o.gain)}</span> against ${o.s.p ? `${esc(o.s.p.name)} (${Math.round(o.s.s)})` : 'nobody'}</small></span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${Math.round(o.v)}</b></div>`).join('')}<p class="note" style="margin-top:10px">${p.scout ? 'Scouted player' : 'Youth team player'}. Their three best slots in your Best XI in ${ui.formation}, against the player who starts there.</p></div>` : ''}
-    ${adviceHTML(p, top?.r, oop[0]?.r)}
-    <div class="attrs">${groupsFor(p.gk).map(([g, L]) => `<div class="card"><h3>${g}</h3>${L.map(a => `<div class="at${keys.has(a) ? ' key' : ''}"><span>${FULL[a]}</span><b class="${ac(p.a[a])}">${r1(p.a[a])}</b></div>`).join('')}</div>`).join('')}</div>
+      <div class="card" id="pl-pos-roles">${posRolesHTML(p)}</div></div>`)}
+    ${panel('attributes', `<div class="attrs">${groupsFor(p.gk).map(([g, L]) => `<div class="card"><h3>${g}</h3>${L.map(a => `<div class="at${keys.has(a) ? ' key' : ''}"><span>${FULL[a]}</span><b class="${ac(p.a[a])}">${r1(p.a[a])}</b></div>`).join('')}</div>`).join('')}</div>
     ${top ? `<p class="note" style="margin-top:10px">Dot marks a key attribute for ${esc(top.r.name.toLowerCase())}.</p>` : ''}
-    ${ex.length ? `<div class="card" style="margin-top:16px"><h3>Other columns in the export</h3><dl class="x">${ex.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>` : ''}`;
+    ${ex.length ? `<div class="card" style="margin-top:16px"><h3>Other columns in the export</h3><dl class="x">${ex.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>` : ''}`)}
+    ${panel('traits', adv.tr || '<p class="note">Trait advice is available for FM26 and FM24.</p>')}
+    ${panel('development', `${dv}${adv.re}`)}`;
+  showCur('.ptabs', '[aria-selected=true]');
 }
 
 /* ---------- trait and retraining advice ---------- */
@@ -370,13 +414,13 @@ function retrainOptions(p, top) {
   return out.sort((a, b) => b.score - a.score || b.best.v - a.best.v).slice(0, 3);
 }
 function adviceHTML(p, ip, oop) {
-  if (!KNOWLEDGE_VERSIONS.includes(VER)) return '';
+  if (!KNOWLEDGE_VERSIONS.includes(VER)) return {tr: '', re: ''};
   const t = traitAdvice(p, ip, oop), rt = retrainOptions(p, ip ? {r: ip, v: fit(p, ip)} : null);
   const has = playerTraits(p), hasT = x => has && has.has(norm(x.trait));
   const card = (x, kind) => `<article class="tc ${kind}"><div class="tc-h"><b>${esc(x.trait)}</b><span class="tc-tags">${hasT(x) ? `<span class="conf ${kind === 'bad' ? 'c-low' : 'c-high'}">${kind === 'bad' ? 'he has this' : 'already has it'}</span> ` : ''}${confTag(x.conf)}</span></div>
     ${x.fit ? `<div class="tc-fit">${esc(x.fit)}</div>` : ''}<p class="tc-d">${esc(x.desc || cap(x.why) + '.')}</p>${x.rival ? `<p class="tc-r">A better fit for him than ${esc(x.rival)}</p>` : ''}${x.chk ? needBars(x.chk) : ''}</article>`;
   const avoid = has ? t.avoid.filter(hasT) : t.avoid;
-  return `<div class="grid2 traits" style="margin-top:16px">
+  const tr = `<div class="grid2 traits">
     <section class="card tgood"><h3><span class="ti" aria-hidden="true">✓</span> Traits to train</h3>
       <p class="note">Traits his best roles use that his attributes already back up.</p>
       ${t.good.length ? `<div class="tlist">${t.good.map(x => card(x, 'good')).join('')}</div>` : '<p class="note">His attributes do not yet back up the traits his best roles use.</p>'}
@@ -388,12 +432,13 @@ function adviceHTML(p, ip, oop) {
       ${has && !avoid.length ? '<p class="note">None of his traits are on the usual list of harmful ones.</p>' : `<div class="tlist">${avoid.map(x => card(x, 'bad')).join('')}</div>`}
       ${has ? '' : '<p class="note">Add a traits column to your export to see which of these he actually has.</p>'}
       <details><summary>How trait training works</summary><ul>${TRAIT_NOTES.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>
-      <p class="src">Sources: ${srcLinks([...new Set(t.avoid.flatMap(x => x.src))])}</p></section></div>
-  <div class="grid2" style="margin-top:16px">
+      <p class="src">Sources: ${srcLinks([...new Set(t.avoid.flatMap(x => x.src))])}</p></section></div>`;
+  const re = `<div class="grid2" style="margin-top:16px">
     <div class="card"><h3>Retraining options</h3>${rt.length ? rt.map(o => `<div class="rt"><div class="rr"><span><b>${o.code}</b> ${esc(o.best.r.name)} <span class="verdict v-${o.verdict[0]}">${o.verdict}</span></span><div class="trk"><i style="width:${barW(o.best.v)}%"></i></div><b>${Math.round(o.best.v)}</b></div>
       <p class="note">${[...o.pros.map(x => '+ ' + x), ...o.cons.map(x => '− ' + x)].map(esc).join(' · ')}</p></div>`).join('') : '<p class="note">No other position where his attributes fit a role nearly as well as his current best.</p>'}
       <details><summary>What makes a retrain work</summary><ul>${RETRAIN.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></details>
       <p class="src">Sources: ${srcLinks(RETRAIN.src)}</p></div></div>`;
+  return {tr, re};
 }
 
 /* ---------- tactics ---------- */
@@ -1529,23 +1574,29 @@ function render() {
   document.querySelectorAll('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + S.tab));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.tab));
   R[S.tab]();
+  showCur('.tabs', '[aria-current]');
 }
 function go(tab) {
   S.tab = tab;
-  if (location.hash !== '#' + tab) { try { history.replaceState(null, '', '#' + tab); } catch (e) {} }
   render();
+  syncURL(true);
   window.scrollTo({top: 0});
 }
 const toggleOut = (n, avail) => { ui.out = ui.out.filter(x => x !== n); if (!avail) ui.out.push(n); saveUI(); };
 
 /* Markdown export on claude.ai: the whole squad, not just the rows on screen */
 addEventListener('claude:export', e => e.detail?.setRows?.('#sq-t', DATA.players.map(p => { const rl = rolesFor(p), o2 = PHASED ? rolesFor(p, 'oop')[0] : null; return {Player: p.name, Position: p.posStr || '', Age: p.age || '', 'Best role': rl[0] ? `${rl[0].r.name} (${Math.round(rl[0].v)})` : '', 'Best out-of-possession role': o2 ? `${o2.r.name} (${Math.round(o2.v)})` : '', Available: ui.out.includes(p.name) ? 'No' : 'Yes', Ability: p.ab ?? '', Potential: p.pt ?? '', Value: p.value || '', Wage: p.wage || '', Expires: p.expires || ''}; })));
-addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TABS.includes(h) && h !== S.tab) { S.tab = h; render(); } });
+const onRoute = () => { if (location.hash === LASTH) return; const was = S.tab; if (applyRoute()) { render(); syncURL(false); if (was !== S.tab) window.scrollTo({top: 0}); } };
+addEventListener('hashchange', onRoute);
+addEventListener('popstate', onRoute);
 document.addEventListener('click', async e => {
   const t = e.target;
   let el;
   if ((el = t.closest('[data-ppos]'))) { S.plPos = el.dataset.ppos; const p = findP(S.sel); if (p) { $('#pl-pos-pitch').innerHTML = posPitchHTML(p); $('#pl-pos-roles').innerHTML = posRolesHTML(p); $(`[data-ppos="${S.plPos}"]`)?.focus(); } return; }
   if ((el = t.closest('[data-copy]'))) { try { await navigator.clipboard.writeText(el.dataset.copy); el.textContent = 'Copied'; } catch (err) { el.textContent = 'Copy failed: select the text'; } return; }
+  if ((el = t.closest('[data-pltab]'))) { showPlTab(el.dataset.pltab); return; }
+  if (t.closest('#pl-prev')) { stepPlayer(-1); return; }
+  if (t.closest('#pl-next')) { stepPlayer(1); return; }
   if ((el = t.closest('[data-p]'))) { S.sel = el.dataset.p; go('player'); return; }
   if ((el = t.closest('[data-tag]'))) { const k = el.dataset.tag; ui.tags = ui.tags.includes(k) ? ui.tags.filter(x => x !== k) : [...ui.tags, k]; S.style = null; saveUI(); renderTactics(); return; }
   if ((el = t.closest('[data-style]'))) { S.style = el.dataset.style; renderTactics(); return; }
@@ -1611,7 +1662,7 @@ document.addEventListener('change', e => {
   else if (id === 'xi-fam') { ui.fam = t.checked; saveUI(); renderXI(); }
   else if (/^xi-role-\d$/.test(id)) { const arr = slotRoles().map(rs => rs.map(r => r.id)); arr[S.slot][+id.slice(-1)] = t.value; ui.slotRoles[formKey()] = arr; saveUI(); renderXI(); }
   else if (id === 'sq-grp') { S.grp = t.value; renderSquad(); }
-  else if (id === 'pl-sel') { S.sel = t.value; renderPlayer(); }
+  else if (id === 'pl-sel') { S.sel = t.value; renderPlayer(); syncURL(true); }
   else if (id === 'pl-av') toggleOut(S.sel, t.checked);
   else if (/^cmp\d$/.test(id)) { const c = [0, 1, 2].map(i => S.cmp[i] || ''); c[+id[3]] = t.value; S.cmp = c; renderCompare(); }
   else if (id === 'gr-base') { S.base = t.value; renderGrowth(); }
@@ -1645,8 +1696,16 @@ const drop = $('#drop');
 drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) readFile(f); });
 
 /* ---------- start ---------- */
-const h = location.hash.slice(1);
-if (TABS.includes(h)) S.tab = h;
+S.boot = true;
 if (!VERSIONS[ui.impVer]) ui.impVer = DEFAULT_VERSION;
 setData(S.cur);
 }
+
+/* Arrow keys move between the player sections */
+document.addEventListener('keydown', e => {
+  const b = e.target.closest?.('.ptabs [role=tab]');
+  if (!b || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const ks = PLTABS.map(([k]) => k), i = ks.indexOf(b.dataset.pltab);
+  const n = e.key === 'Home' ? 0 : e.key === 'End' ? ks.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + ks.length) % ks.length;
+  e.preventDefault(); showPlTab(ks[n], true);
+});

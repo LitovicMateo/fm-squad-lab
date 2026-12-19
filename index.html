@@ -24,19 +24,24 @@
     </div>
   </div>
   <nav class="tabs scroll" aria-label="Views">
+    <p class="nav-h" aria-hidden="true">Squad</p>
     <a href="#xi">Best XI</a>
     <a href="#tactics">Tactics</a>
     <a href="#squad">Squad</a>
+    <a href="#player">Player</a>
+    <a href="#matrix">Role matrix</a>
+    <a href="#compare">Compare</a>
+    <p class="nav-h" aria-hidden="true">Club</p>
     <a href="#plan">Planning</a>
     <a href="#wages">Salaries</a>
     <a href="#room">Dressing room</a>
     <a href="#games">Matches</a>
+    <p class="nav-h" aria-hidden="true">Development</p>
     <a href="#u19">U19</a>
-    <a href="#scout">Scouting</a>
-    <a href="#player">Player</a>
-    <a href="#matrix">Role matrix</a>
-    <a href="#compare">Compare</a>
     <a href="#growth">Development</a>
+    <p class="nav-h" aria-hidden="true">Recruitment</p>
+    <a href="#scout">Scouting</a>
+    <p class="nav-h" aria-hidden="true">Data</p>
     <a href="#roles">Role editor</a>
     <a href="#import">Import</a>
   </nav>
@@ -139,7 +144,9 @@
 
   <section id="v-player" class="view">
     <div class="ctl">
+      <div class="plnav"><button id="pl-prev" aria-label="Previous player">‹</button>
       <label for="pl-sel">Player <select id="pl-sel"></select></label>
+      <button id="pl-next" aria-label="Next player">›</button></div>
       <button id="pl-cmp">Add to compare</button>
       <label class="chk" for="pl-av" id="pl-avl"><input type="checkbox" id="pl-av"> Available for selection</label>
     </div>
