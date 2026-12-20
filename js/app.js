@@ -158,10 +158,172 @@ function computeXI(f = FORM[ui.formation], roles = slotRoles(), score = null, ps
 }
 const PITCH = '<svg viewBox="0 0 68 100" preserveAspectRatio="none" aria-hidden="true"><rect x="3" y="2" width="62" height="96"/><line x1="3" y1="50" x2="65" y2="50"/><circle cx="34" cy="50" r="8.5"/><rect x="16" y="2" width="36" height="15"/><rect x="25" y="2" width="18" height="5.5"/><rect x="16" y="83" width="36" height="15"/><rect x="25" y="92.5" width="18" height="5.5"/></svg>';
 
+/* ---------- team shape: where each player goes in a phase, from his role and the roles around him ---------- */
+/* Pitch coordinates: x 0 (left touchline) to 100 (right), y 0 (opponent goal) to 100 (own goal). Movement is
+   an estimate of where FM26 roles take players, not a match-engine trace. */
+function shapeOf(slots, ph, push = true) {
+  const k = ph === 'oop' ? 1 : 0, ip = k === 0, lift = push ? (ip ? -6 : 5) : 0;
+  const P = slots.map(s => ({code: s.code, x: s.x, y: s.y, bx: s.x, by: s.y, r: (s.role[k] || s.role[0])?.id || ''}));
+  const sd = p => p.bx < 42 ? -1 : p.bx > 58 ? 1 : 0;                   // -1 left, 0 centre, +1 right
+  const out = (p, d) => { const s = sd(p) || (p.bx < 50 ? -1 : p.bx > 50 ? 1 : 0); p.x += s * d; };   // + towards the touchline, - inside
+  const touch = (p, f = 1) => { const t = sd(p) < 0 ? 5 : 95; p.x += (t - p.x) * f; };
+  const isFB = p => /^(D|WB)[LR]$/.test(p.code), isWide = p => /^A?M[LR]$/.test(p.code);
+  const ahead = p => P.find(q => q !== p && isWide(q) && sd(q) === sd(p));     // the wide player in front of a full-back
+  const behind = p => P.find(q => q !== p && isFB(q) && sd(q) === sd(p));     // the full-back behind a wide player
+  const cbs = P.filter(p => p.code === 'DC'), cbY = (cbs.length ? cbs.reduce((a, p) => a + p.by, 0) / cbs.length : 74) + lift;
+  const spread = d => { for (const c of cbs) if (c.bx !== 50) out(c, d); };
+  const has = (...ids) => P.some(q => ids.includes(q.r));
+  const STAY_WIDE = ['W', 'WM', 'PW'], GO_IN = ['IF', 'IW', 'WF'], FB_IN = ['IFB', 'IWB', 'PLWB'];
+  const ST_DROP = ['DLF', 'F9'];
+  for (const p of P) {
+    if (p.code !== 'GK') p.y += lift;      // the side with the ball pushes up, the other drops into a block
+    if (ip) switch (p.r) {
+      case 'BPGK': p.y -= 2; break;
+      case 'WCB': out(p, 7); p.y -= 6; break;
+      case 'OCB': out(p, 12); p.y -= 20; break;
+      case 'BPCB': p.y -= 2; break;
+      case 'NNCB': p.y += 2; break;
+      case 'FB': case 'WB': case 'AWB': {
+        // how far he goes depends on the man in front: a winger who stays wide leaves him less room, one who goes inside frees the flank
+        const a = ahead(p), wide = a && STAY_WIDE.includes(a.r), inside = a && GO_IN.includes(a.r);
+        const base = {FB: 14, WB: 24, AWB: 32}[p.r];
+        p.y -= wide ? base * .55 : inside ? base * 1.2 : base;
+        if (!wide && p.r !== 'FB') touch(p, .8); else if (!wide) touch(p, .4);
+        break;
+      }
+      case 'IFB': out(p, -9); p.y -= 2; break;
+      case 'IWB': out(p, -24); p.y -= 20; break;
+      case 'PLWB': out(p, -14); p.y -= 20; break;
+      case 'DM': p.y -= 4; break;
+      case 'DLP': p.y -= 2; break;
+      case 'HB': p.x = 50; p.y = cbY + 1; spread(11); break;   // drops between the centre-backs, who split wide
+      case 'BBM': p.y -= 22; break;
+      case 'BBP': p.y -= 18; break;
+      case 'CM': p.y -= 10; break;
+      case 'MP': p.y -= 12; break;
+      case 'WCM': out(p, 14); p.y -= 12; break;
+      case 'CHM': out(p, 12); p.y -= p.code === 'MC' ? 22 : 12; break;
+      case 'AM': p.y -= p.code === 'MC' ? 18 : 8; break;
+      case 'AP': p.y -= p.code === 'MC' ? 12 : 4; break;
+      case 'FR': p.y -= 6; break;
+      case 'SS': p.y -= 18; break;
+      case 'WM': p.y -= 12; break;
+      case 'W': p.y -= 16; touch(p, .7); break;
+      case 'IW': case 'PW': case 'IF': case 'WF': {
+        // a full-back who tucks inside means someone must hold the width, so he comes inside less
+        const b = behind(p), fbIn = b && FB_IN.includes(b.r), over = b && ['WB', 'AWB'].includes(b.r);
+        const d = {IW: 14, PW: 10, IF: 18, WF: 10}[p.r] * (fbIn ? .45 : over ? 1.15 : 1);
+        out(p, -d); p.y -= {IW: 12, PW: 10, IF: 16, WF: 24}[p.r];
+        break;
+      }
+      case 'CF': p.y -= 3; break;
+      case 'P': p.y -= 5; break;
+      case 'TF': p.y -= 1; break;
+      case 'CHF': { const dir = p.bx < 50 ? -1 : p.bx > 50 ? 1 : (P.some(q => isWide(q) && sd(q) < 0 && GO_IN.includes(q.r)) ? -1 : 1); p.x += dir * 12; p.y -= 3; break; }
+      case 'DLF': p.y += 10; break;
+      case 'F9': p.y += 16; break;
+    }
+    else switch (p.r) {
+      case 'oSK': p.y -= 4; break;
+      case 'oLHK': p.y += 1; break;
+      case 'oSCB': p.y -= 6; break;
+      case 'oCCB': p.y += 4; break;
+      case 'oWCB': out(p, 4); break;
+      case 'oSWCB': out(p, 4); p.y -= 6; break;
+      case 'oCWCB': out(p, 4); p.y += 4; break;
+      case 'oPFB': { const a = ahead(p), tracks = a && ['oTW', 'oTWM'].includes(a.r); p.y -= tracks ? 6 : 10; break; }
+      case 'oHFB': p.y += 3; out(p, -4); break;
+      case 'oWB': p.y = cbY + 3; break;                   // drops into a back five
+      case 'oPWB': p.y = cbY - 10; break;
+      case 'oHWB': p.y = cbY + 4; out(p, -3); break;
+      case 'oDDM': p.x = 50; p.y = cbY + 4; spread(9); break;   // drops between the centre-backs
+      case 'oSDM': p.y += 4; break;
+      case 'oWCDM': case 'oWCCM': {
+        // covers the flank where the wide player in front does not track back
+        const open = P.find(q => isWide(q) && ['oIOW', 'oWOW', 'oWOWM', 'oW'].includes(q.r));
+        if (open && sd(p) === 0) p.x += sd(open) * 14; else out(p, open && sd(open) === sd(p) ? 18 : 12);
+        if (p.r === 'oWCDM') p.y += 2;
+        break;
+      }
+      case 'oPDM': p.y -= 10; break;
+      case 'oPCM': p.y -= 10; break;
+      case 'oSCM': p.y += 6; break;
+      case 'oWM': p.y += 4; break;
+      case 'oTWM': p.y += 10; break;
+      case 'oWOWM': p.y -= 12; out(p, 4); break;
+      case 'oAM': p.y += 8; break;
+      case 'oTAM': p.y += 14; break;
+      case 'oCOAM': p.y -= 4; break;
+      case 'oSOAM': out(p, 16); p.y -= 2; break;
+      case 'oW': p.y += 12; break;
+      case 'oTW': p.y += 22; break;
+      case 'oIOW': p.y -= 4; out(p, -10); break;
+      case 'oWOW': p.y -= 4; out(p, 4); break;
+      case 'oCF': p.y += 6; break;
+      case 'oTCF': p.y += 14; break;
+      case 'oCOCF': p.y -= 2; break;
+      case 'oSOCF': p.x += (p.bx < 50 ? -1 : 1) * 14; p.y -= 2; break;
+    }
+  }
+  if (ip) {
+    // a forward who drops leaves space that runners from behind attack
+    if (P.some(q => q.code === 'ST' && ST_DROP.includes(q.r))) for (const q of P) {
+      if (q.code === 'AMC' && ['SS', 'AM', 'CHM'].includes(q.r)) q.y -= 6;
+      if (isWide(q) && ['IF', 'WF'].includes(q.r)) { q.y -= 4; out(q, -4); }
+    }
+    // with a half back in the back line, full-backs are free to push on
+    if (has('HB')) for (const q of P) if (isFB(q) && ['FB', 'WB', 'AWB'].includes(q.r)) q.y -= 6;
+    // both full-backs inside and no wide player: the back line holds a three
+    if (P.filter(q => isFB(q) && FB_IN.includes(q.r)).length === 1 && cbs.length === 2 && !has('HB')) {
+      const other = P.find(q => isFB(q) && !FB_IN.includes(q.r)); if (other) other.y -= 4;
+    }
+  }
+  // keep players from landing on top of each other (distance measured on the 68 x 100 pitch)
+  for (let it = 0; it < 30; it++) {
+    let moved = false;
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+      const a = P[i], b = P[j], dx = (b.x - a.x) * .68, dy = b.y - a.y, d = Math.hypot(dx, dy), min = 8;
+      if (d >= min || a.code === 'GK' || b.code === 'GK') continue;
+      const push = (min - d) / 2, ux = d ? dx / d : (i % 2 ? 1 : -1), uy = d ? dy / d : 0;
+      a.x -= ux * push / .68 * .8; b.x += ux * push / .68 * .8; a.y -= uy * push * .6; b.y += uy * push * .6; moved = true;
+    }
+    if (!moved) break;
+  }
+  // nobody stands on the goal line: runs past the edge of their box ease off
+  for (const p of P) { if (p.y < 20) p.y = 20 - (20 - p.y) * .5; p.x = Math.max(5, Math.min(95, p.x)); p.y = Math.max(8, Math.min(93, p.y)); }
+  return P;
+}
+const SHAPES = [['base', 'Formation'], ['ip', 'In possession'], ['oop', 'Out of possession']];
+const shapeNow = () => PHASED && ['ip', 'oop'].includes(ui.shape) ? ui.shape : 'base';
+const shapeSeg = id => PHASED ? `<div class="seg shapeseg" role="group" aria-label="Team shape" data-for="${id}">${SHAPES.map(([k, l]) => `<button data-shape="${k}" aria-pressed="${shapeNow() === k}">${l}</button>`).join('')}</div>` : '';
+/* Lines from each player's formation spot to where his role takes him */
+function moveLines(xi, P) {
+  if (!P) return '';
+  return `<svg class="mv" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${P.map(p => Math.hypot(p.x - p.bx, p.y - p.by) > 2 ? `<line x1="${p.bx}" y1="${p.by}" x2="${p.x}" y2="${p.y}"/>` : '').join('')}</svg>` +
+    P.map(p => Math.hypot(p.x - p.bx, p.y - p.by) > 2 ? `<i class="ghost" style="left:${p.bx}%;top:${p.by}%"></i>` : '').join('');
+}
+/* Pitches drawn with a shape toggle remember their line-up, so the toggle can move the markers in place */
+const PXM = new Map(); let pxN = 0;
+const pxReg = xi => { PXM.set(++pxN, xi); if (PXM.size > 40) PXM.delete(PXM.keys().next().value); return pxN; };
+const slotRole = (s, ph) => ph === 'base' ? roleLabel(s.role) : (s.role[ph === 'oop' ? 1 : 0] || s.role[0]).ab;
+/* Move the markers of a pitch already on screen, so the change animates */
+function reshape(el) {
+  const xi = PXM.get(+el.querySelector('[data-px]')?.dataset.px); if (!xi) return;
+  const ph = shapeNow(), P = ph === 'base' ? null : shapeOf(xi.slots, ph);
+  el.querySelectorAll('.slot').forEach((n, i) => {
+    const s = xi.slots[i]; if (!s) return;
+    n.style.left = (P ? P[i].x : s.x) + '%'; n.style.top = (P ? P[i].y : s.y) + '%';
+    const rl = n.querySelector('.rl'); if (rl) rl.textContent = slotRole(s, ph) + (s.fam < 1 ? ' · out of pos.' : '');
+  });
+  el.querySelectorAll('.mv,.ghost').forEach(n => n.remove());
+  el.querySelector('svg').insertAdjacentHTML('afterend', moveLines(xi, P));
+}
+
 /* Pitch with a player marker per slot; sel is the highlighted slot, weak a Set of slot indexes */
-function pitchHTML(xi, weak = new Set(), sel = -1, clickable = true) {
-  return PITCH + xi.slots.map(s => `<${clickable ? 'button' : 'div'} class="slot${s.p?.scout ? ' new' : ''}${weak.has(s.i) ? ' weak' : ''}${s.i === sel ? ' sel' : ''}" style="left:${s.x}%;top:${s.y}%"${clickable ? ` data-slot="${s.i}"` : ''} aria-label="${s.lab || s.code} ${esc(s.role.map(r => r.name).join(' / '))}: ${esc(s.p?.name || 'empty')}">
-    <span class="dot ${fc(s.s)}">${s.p ? Math.round(s.s) : '–'}</span><span class="nm">${esc(s.p ? short(s.p.name) : 'Nobody')}</span><span class="rl${s.fam < 1 ? ' oop' : ''}">${roleLabel(s.role)}${s.fam < 1 ? ' · out of pos.' : ''}</span></${clickable ? 'button' : 'div'}>`).join('');
+function pitchHTML(xi, weak = new Set(), sel = -1, clickable = true, shaped = false) {
+  const ph = shaped ? shapeNow() : 'base', P = ph === 'base' ? null : shapeOf(xi.slots, ph);
+  return PITCH + (shaped ? `<i hidden data-px="${pxReg(xi)}"></i>` + moveLines(xi, P) : '') + xi.slots.map((s, j) => `<${clickable ? 'button' : 'div'} class="slot${s.p?.scout ? ' new' : ''}${weak.has(s.i) ? ' weak' : ''}${s.i === sel ? ' sel' : ''}" style="left:${P ? P[j].x : s.x}%;top:${P ? P[j].y : s.y}%"${clickable ? ` data-slot="${s.i}"` : ''} aria-label="${s.lab || s.code} ${esc(s.role.map(r => r.name).join(' / '))}: ${esc(s.p?.name || 'empty')}">
+    <span class="dot ${fc(s.s)}">${s.p ? Math.round(s.s) : '–'}</span><span class="nm">${esc(s.p ? short(s.p.name) : 'Nobody')}</span><span class="rl${s.fam < 1 ? ' oop' : ''}">${slotRole(s, ph)}${s.fam < 1 ? ' · out of pos.' : ''}</span></${clickable ? 'button' : 'div'}>`).join('');
 }
 
 function renderXI() {
@@ -172,7 +334,7 @@ function renderXI() {
   if (S.slot == null || S.slot >= xi.slots.length) S.slot = weak[0]?.i ?? 0;
   $('#xi-h').textContent = `Best XI in ${ui.formation}: average role fit ${Math.round(xi.avg)}`;
   $('#xi-sub').innerHTML = weak.length ? 'Weakest spots: ' + weak.map(s => `<b>${s.lab || s.code} ${esc(roleNames(s.role))}</b> (${Math.round(s.s)})`).join(', ') : '';
-  $('#pitch').innerHTML = pitchHTML(xi, wk, S.slot);
+  $('#pitch').innerHTML = pitchHTML(xi, wk, S.slot, true, true); $('#xi-shape').innerHTML = shapeSeg();
   const sl = xi.slots[S.slot];
   const sel = (r, k) => `<label for="xi-role-${k}">${PHASED ? PHASE_LABEL[r.phase] : 'Role'} <select id="xi-role-${k}">${ROLES.filter(x => x.phase === r.phase && x.pos.includes(sl.code)).map(x => `<option value="${x.id}"${x.id === r.id ? ' selected' : ''}>${esc(x.name)} (${x.ab})</option>`).join('')}</select></label>`;
   $('#xi-insp').innerHTML = `<h3>${sl.lab || sl.code}: ${esc(sl.role.map(r => r.name).join(' / '))}</h3>
@@ -523,7 +685,7 @@ function renderTactics() {
       <p class="mut">${st.tags.map(t => esc(TAGN[t])).join(' · ')}</p></div>
       <div class="facts"><div><span>Mentality</span><b>${esc(st.mentality)}</b></div><div><span>In possession</span><b>${st.form}</b></div><div><span>Out of possession</span><b>${esc(st.oop)}</b></div><div><span>Squad fit</span><b>${Math.round(e.squad)}</b></div></div></div>
     <div class="isl">
-      <div><div class="pitch">${pitchHTML(xi, wk, -1, false)}</div>
+      <div><div class="shapebar">${shapeSeg()}</div><div class="pitch">${pitchHTML(xi, wk, -1, false, true)}</div>
         <p class="note" style="text-align:center">Best XI for this setup: role fit ${Math.round(xi.avg)}${e.att != null ? `, style attributes ${Math.round(e.att)}` : ''}. Red marks the weakest spots.</p>
         <p style="text-align:center"><button class="pri" data-usestyle="${st.id}">Use these roles in Best XI</button></p></div>
       <div class="card"><h3>Team instructions in possession</h3>${instrList(st.ip)}
@@ -663,8 +825,11 @@ function oppTeams(e) {
   // depth from own goal: the side with the ball pushes up, the other side drops into a compact block
   const t = y => Math.max(0, Math.min(1, (90 - y) / 78)), weAtt = o.ph === 'we';
   const depth = (y, att) => att ? 8 + 68 * t(y) ** .6 : 5 + 45 * t(y) ** .8;
-  const us = xi.slots.map(s => ({code: s.code, lab: s.lab, x: s.x, y: 100 - depth(s.y, weAtt), p: s.p, ip: s.role[0], oop: s.role[1] || s.role[0]}));
-  const them = FORM[o.form].map((s, i) => ({code: s[0], lab: slotLab(FORM[o.form], i), x: 100 - s[1], y: depth(s[2], !weAtt), ip: RB[o.ip[i]], oop: RB[o.oop[i]], i, p: X?.slots[i].p || null}));
+  // each team takes the shape its roles make in that phase (see shapeOf), then the depth of attack or block
+  const f = FORM[o.form], uP = PHASED ? shapeOf(xi.slots, weAtt ? 'ip' : 'oop', false) : null;
+  const tP = PHASED ? shapeOf(f.map((s, i) => ({code: s[0], x: s[1], y: s[2], role: [RB[o.ip[i]], RB[o.oop[i]]]})), weAtt ? 'oop' : 'ip', false) : null;
+  const us = xi.slots.map((s, j) => ({code: s.code, lab: s.lab, x: uP ? uP[j].x : s.x, y: 100 - depth(uP ? uP[j].y : s.y, weAtt), p: s.p, ip: s.role[0], oop: s.role[1] || s.role[0]}));
+  const them = f.map((s, i) => ({code: s[0], lab: slotLab(f, i), x: 100 - (tP ? tP[i].x : s[1]), y: depth(tP ? tP[i].y : s[2], !weAtt), ip: RB[o.ip[i]], oop: RB[o.oop[i]], i, p: X?.slots[i].p || null}));
   // nudge markers that land on top of each other apart sideways (drawing only)
   for (const u of us) for (const v of them) if (Math.abs(u.x - v.x) < 7 && Math.abs(u.y - v.y) < 4) { u.dx = -4; v.dx = 4; }
   return {o, us, them, X, xiName: o.side === 'style' && e ? `${e.st.name} (${e.st.form})` : `your Best XI (${ui.formation})`};
@@ -828,8 +993,11 @@ const qtxt = q => !q ? '–' : Math.round(q[2]) - Math.round(q[0]) >= 2 ? `${Mat
 function teamsOf(xi, X, o, ph) {
   const t = y => Math.max(0, Math.min(1, (90 - y) / 78)), weAtt = ph === 'we';
   const depth = (y, att) => att ? 8 + 68 * t(y) ** .6 : 5 + 45 * t(y) ** .8;
-  const us = xi.slots.map(s => ({code: s.code, lab: s.lab, x: s.x, y: 100 - depth(s.y, weAtt), p: s.p, ip: s.role[0], oop: s.role[1] || s.role[0]}));
-  const them = FORM[o.form].map((s, i) => ({code: s[0], lab: slotLab(FORM[o.form], i), x: 100 - s[1], y: depth(s[2], !weAtt), ip: RB[o.ip[i]], oop: RB[o.oop[i]], i, p: X?.slots[i].p || null}));
+  // each team takes the shape its roles make in that phase (see shapeOf), then the depth of attack or block
+  const f = FORM[o.form], uP = PHASED ? shapeOf(xi.slots, weAtt ? 'ip' : 'oop', false) : null;
+  const tP = PHASED ? shapeOf(f.map((s, i) => ({code: s[0], x: s[1], y: s[2], role: [RB[o.ip[i]], RB[o.oop[i]]]})), weAtt ? 'oop' : 'ip', false) : null;
+  const us = xi.slots.map((s, j) => ({code: s.code, lab: s.lab, x: uP ? uP[j].x : s.x, y: 100 - depth(uP ? uP[j].y : s.y, weAtt), p: s.p, ip: s.role[0], oop: s.role[1] || s.role[0]}));
+  const them = f.map((s, i) => ({code: s[0], lab: slotLab(f, i), x: 100 - (tP ? tP[i].x : s[1]), y: depth(tP ? tP[i].y : s[2], !weAtt), ip: RB[o.ip[i]], oop: RB[o.oop[i]], i, p: X?.slots[i].p || null}));
   return {o: {...o, ph}, us, them};
 }
 const defRoles = f => FORM[f].map((s, i) => phases().map((ph, k) => { const r = RB[(FORM_FM26[f]?.[i] || [])[k]]; return r && r.phase === ph && r.pos.includes(s[0]) ? r : ROLES.find(x => x.phase === ph && x.pos.includes(s[0])); }));
@@ -2129,6 +2297,7 @@ document.addEventListener('click', async e => {
   if (t.closest('#pl-next')) { stepPlayer(1); return; }
   if ((el = t.closest('[data-p]'))) { S.sel = el.dataset.p; go('player'); return; }
   if ((el = t.closest('[data-tag]'))) { const k = el.dataset.tag; ui.tags = ui.tags.includes(k) ? ui.tags.filter(x => x !== k) : [...ui.tags, k]; S.style = null; saveUI(); renderTactics(); return; }
+  if ((el = t.closest('[data-shape]'))) { ui.shape = el.dataset.shape; saveUI(); document.querySelectorAll('[data-shape]').forEach(b => b.setAttribute('aria-pressed', b.dataset.shape === shapeNow())); document.querySelectorAll('.pitch').forEach(reshape); return; }
   if ((el = t.closest('[data-gostyle]'))) { S.style = el.dataset.gostyle; go('tactics'); return; }
   if ((el = t.closest('[data-useform]'))) { ui.formation = el.dataset.useform; S.slot = null; saveUI(); go('xi'); return; }
   if ((el = t.closest('[data-style]'))) { S.style = el.dataset.style; renderTactics(); return; }

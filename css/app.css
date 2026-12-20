@@ -370,3 +370,12 @@ input.dsn:hover,input.dsn:focus{border-color:var(--line);background:var(--card)}
 @media(min-width:1700px){.cplan{grid-template-columns:repeat(3,minmax(0,1fr))}.cplan>:last-child{grid-column:auto}}
 .cpo{padding:12px 0;border-top:1px solid var(--line);display:grid;gap:6px}.cpo.first{border-top:0;padding-top:4px}
 .cpo .tc-h span{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut)}
+/* team shape */
+.slot{transition:left .6s ease,top .6s ease;z-index:2}
+.pitch .mv{z-index:1;pointer-events:none}
+.pitch .mv line{stroke:#ffffffa6;stroke-width:1.5;stroke-dasharray:4 4}
+.pitch .ghost{position:absolute;width:12px;height:12px;border-radius:50%;border:1.5px dashed #ffffffa6;transform:translate(-50%,-50%);z-index:1;pointer-events:none}
+.seg button+button{margin-left:-1px}
+.shapebar{display:flex;justify-content:center;margin-bottom:10px}
+#xi-shape{align-self:end}
+@media(prefers-reduced-motion:reduce){.slot{transition:none}}
