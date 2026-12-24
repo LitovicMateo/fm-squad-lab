@@ -1470,7 +1470,9 @@ function scoutGroups(xi) {
     g.lab = g.slots.map(s => s.lab || s.code).join(' and ');
     const st = g.slots.filter(s => s.p).map(s => ({p: s.p, v: s.s, tag: 'Starter'}));
     const bk = [...new Map(g.slots.flatMap(s => sideBack(s)).map(o => [o.p, o])).values()].sort((a, b) => b.s - a.s).slice(0, 1 + g.slots.length).map(o => ({p: o.p, v: o.s, tag: 'Back-up'}));
-    g.own = [...st, ...bk];
+    // players who start in another slot but also play here, on the side of their stronger foot
+    const other = xi.slots.filter(s => s.p && !g.slots.includes(s) && s.p.pos.has(g.code) && footFit(s.p, g.side) >= 0 && !bk.some(o => o.p === s.p)).map(s => ({p: s.p, v: slotScore(s.p, g.code, g.role), tag: s.code === g.code && s.side === g.side ? `Starter, other ${s.code}` : `Starter at ${s.lab}`}));
+    g.own = [...st, ...bk, ...other];
     // the starter a new player would replace: the weaker one when two slots are taken together
     g.st = st.length === g.slots.length ? st.reduce((a, o) => o.v < a.v ? o : a) : null;
     g.bk = bk[0] || null;
@@ -1572,7 +1574,7 @@ function renderScout() {
     <thead><tr>${th('name', 'Player')}${th('age', 'Age')}${th('now', 'Now', 'c')}${th('y1', '1 year', 'c')}${th('y3', '3 years', 'c')}${th('y5', '5 years', 'c')}${th('gain', 'Gain now', 'c')}<th>Verdict</th>${money ? th('value', 'Value and wage') : ''}${exp ? th('exp', 'Expires') : ''}<th><span class="sr">Compare</span></th></tr></thead>`;
   const chip = (v, beat, tip) => `<td class="c">${v == null ? '<span class="mut">–</span>' : `<span class="fit ${fc(v)}${beat ? ' top' : ''}"${tip ? ` title="${tip}"` : ''}>${Math.round(v)}</span>`}</td>`;
   const row = (g, o) => {
-    const p = o.p, mine = !!o.tag, kid = mine && showKids && isKid.has(p), sub = mine ? (kid ? `U19 · ${o.tag.toLowerCase()}` : `Your ${o.tag.toLowerCase()}`) : [p.posStr, p.club].filter(Boolean).map(esc).join(' · ');
+    const p = o.p, mine = !!o.tag, kid = mine && showKids && isKid.has(p), tag = mine ? o.tag[0].toLowerCase() + o.tag.slice(1) : '', sub = mine ? (kid ? `U19 · ${tag}` : `Your ${tag}`) : [p.posStr, p.club].filter(Boolean).map(esc).join(' · ');
     const cmp = mine || !g.st ? '' : `<button data-scmp="${esc(JSON.stringify([...new Set([pk(p), pk(g.st.p), g.kid ? pk(g.kid) : g.bk?.p.name].filter(Boolean))]))}" aria-label="Compare ${esc(p.name)} with your players here">Compare</button>`;
     return `<tr${mine ? ` class="own${kid ? ' kid' : ''}"` : ''}><td><div class="sc-n">${mine || o.own ? '<i></i>' : `<input type="checkbox" data-sl="${esc(p.name)}" data-g="${g.key}"${on.has(p.name) ? ' checked' : ''} aria-label="Shortlist ${esc(p.name)}">`}<span><button class="lnk" data-p="${esc(pk(p))}">${esc(p.name)}</button>${sub ? `<small>${sub}</small>` : ''}${o.moved ? '<small class="sc-mv">would need retraining here</small>' : ''}</span></div></td>
       <td>${esc(p.age || '–')}</td>${chip(o.v, !mine && beats(o.v, g.st?.v))}${o.y.map((v, i) => chip(v, !mine && beats(v, g.sty[i]), v == null ? '' : `Range ${o.range[i]}`)).join('')}
