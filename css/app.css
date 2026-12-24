@@ -421,6 +421,15 @@ ol.spl{margin:0;padding-left:20px}ol.spl li{margin:5px 0}ol.spl small{display:bl
 #sc-xi:focus{outline:none}
 @media(max-width:600px){.sc-t{min-width:890px}.sc-t .w-n{width:176px}.sc-t td:first-child{white-space:normal}.sc-n{gap:8px}}
 
+/* ---------- under-19s ---------- */
+.u-ctl{margin-top:var(--gap)}#u19-body .note{margin-top:12px}.u-c+p{margin:14px 0 0}
+#u19-side{scroll-margin-top:84px}#u19-back{flex:none;white-space:nowrap}
+.u-h{display:flex;justify-content:space-between;align-items:start;gap:12px}
+.u-c li{grid-template-columns:minmax(0,1fr) 52px 52px;justify-items:center}.u-c li>span:first-child{justify-self:start}
+.u-c .u-ch{border:0;padding:0;font-size:13px;color:var(--mut)}.u-c .own{background:var(--sub);margin-inline:-10px;padding-inline:10px;border-radius:6px}
+.u-c .fit.top{outline:2px solid var(--ink);outline-offset:1px}
+.u-t td{height:52px;padding-block:5px}.u-t small{display:block;color:var(--mut);line-height:1.3}
+
 /* ---------- role editor, import ---------- */
 .ab{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;margin:0 0 4px;font-weight:500;min-height:34px;padding:4px 10px;background:var(--card);border-color:var(--line)}
 .ab em{font-style:normal;font-size:13px;font-weight:700}
