@@ -15,6 +15,7 @@ A squad analysis tool for Football Manager exports. Drop in a player export and 
 - **Role matrix**: every player against every role in an area of the pitch.
 - **Compare**: up to three players side by side, from your squad, youth team or scouting list, with a written scouting report: each player's profile, strengths and concerns, head to head by area, the biggest gaps, who suits which role, and a verdict.
 - **Development**: attribute changes between two exports of the same squad.
+- **Role guide**: every role in FM26 (40 with the ball, 39 without) and 34 from FM23 and FM24. For each: what the player does in each phase, where they move, which attributes matter and why, when to use it, what it costs you, partner roles, the FM24 equivalent, what players report, sources with a confidence label, and who in your squad fits best. Role names across the app open their page, and each has its own address (for example `#guide/IWB`).
 - **Role editor**: change which attributes count for each role, and how much the match-engine weighting counts. Role fit adds the physical attributes that engine tests show matter for each position (pace and acceleration everywhere, jumping reach for centre-backs and strikers, agility for goalkeepers), with links to the tests.
 
 It is plain HTML, CSS and JavaScript with no build step and no server. Exports are read in the browser and never uploaded; imports and settings are kept in the browser's local storage.
@@ -53,6 +54,7 @@ The empty `.nojekyll` file tells GitHub Pages to serve the files as they are.
 | A game version, its export steps or its view file | `js/versions.js` |
 | Role definitions, or a new role set for a newer game | `js/roles.js` |
 | Playing styles, team instructions, trait and retraining advice, sources | `js/knowledge.js` |
+| Role guide: descriptions, attribute reasons, partners, sources | `js/roleguide.js` |
 | Formations and attribute names | `js/data.js` |
 | How files are read | `js/parse.js` |
 | Screens and behaviour | `js/app.js` |
@@ -63,5 +65,7 @@ To offer a ready-made custom view for download, put the `.fmf` file in `views/` 
 **About FM26 roles:** FM26 gives each player an in-possession and an out-of-possession role, with no duties and a single list of key attributes per role. The app has all 40 in-possession and 39 out-of-possession roles, taken from community databases built from the game. A slot's score is the average of its two roles. A few roles had no game-derived source and use community attribute lists; the Role editor marks them.
 
 **About the tactics knowledge:** `js/knowledge.js` was written in December 2026 from FM26 guides, forums, patch notes and community tests (FM Scout, Passion4FM, assman.ai, FM-Arena, Sports Interactive's own articles and bug tracker, Steam). It summarises them in our own words, gives a confidence level for each piece of advice, and links every source. Instruction labels follow the FM26 screens as closely as the sources agree, so check them in game. Football Manager 27 is out and keeps the same tactic model, but it relabels some instructions; it would need its own entry.
+
+**About the role guide:** `js/roleguide.js` was written in December 2026 from Sports Interactive's articles, community role databases, guides and forum threads, in its own words. The Sports Interactive forum and Sortitoutsi block automated reading, so their threads were read through search summaries and are labelled that way; Reddit could not be read at all. FM26's wide and overlapping centre-back roles have only community attribute lists that disagree with each other, so those pages are marked low confidence.
 
 Fan-made, not affiliated with Sports Interactive or SEGA.

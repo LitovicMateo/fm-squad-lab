@@ -5,149 +5,157 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FM squad lab</title>
 <meta name="claude:search" content="A squad analysis and tactics tool for Football Manager player exports. Load an export and see role fit for in-possession and out-of-possession roles, a best XI on a pitch, player radars, comparisons and development between exports. Pick style tags to get ranked playing styles with team instructions, the players who suit them, trait advice and retraining ideas. Styled like a green pitch tactics board; similar to FM role calculators and tactic planners.">
-<meta name="description" content="Squad analysis for Football Manager exports: role suitability, best XI with depth chart, player radars, comparisons and development tracking. Works with FM23, FM24 and FM26.">
+<meta name="description" content="Squad analysis for Football Manager exports: role suitability, a guide to every player role, best XI with depth chart, player radars, comparisons and development tracking. Works with FM23, FM24 and FM26.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<header class="top">
-  <div class="row">
-    <div>
-      <h1>FM squad lab</h1>
-      <p class="sub" id="note"></p>
+<a class="skip" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-xi" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-opp" viewBox="0 0 24 24"><circle cx="6.5" cy="15.5" r="3.5"/><circle cx="17.5" cy="15.5" r="3.5"/><path d="M10 15.5h4M4 13l2-7h3l1 6M20 13l-2-7h-3l-1 6"/></symbol><symbol id="i-tactics" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M6.5 6.5l3 3m0-3l-3 3"/><circle cx="16.5" cy="16.5" r="2"/><path d="M8 16c2.5 0 5-2.5 6-6m0 0h-2.5m2.5 0v2.5"/></symbol><symbol id="i-squad" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.2c2.6.4 4.5 2.8 4.5 5.8"/></symbol><symbol id="i-player" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></symbol><symbol id="i-matrix" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></symbol><symbol id="i-compare" viewBox="0 0 24 24"><path d="M4 8h14l-3-3M20 16H6l3 3"/></symbol><symbol id="i-plan" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M7 14h3v3H7z"/></symbol><symbol id="i-wages" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01M18 12h.01"/></symbol><symbol id="i-room" viewBox="0 0 24 24"><path d="M8 3L3 6l2 5 3-1v11h8V10l3 1 2-5-5-3c-.6 1.7-2.2 3-4 3S8.6 4.7 8 3z"/></symbol><symbol id="i-games" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.5 4.4H9.7l-1.5-4.4z"/><path d="M12 3v4.5M15.8 10.3l4.4-1.4M14.3 14.7l2.7 3.8M9.7 14.7L7 18.5M8.2 10.3L3.8 8.9"/></symbol><symbol id="i-u19" viewBox="0 0 24 24"><path d="M12 21v-9"/><path d="M12 12C12 8 9 5 4 5c0 4 3 7 8 7z"/><path d="M12 10c0-3.5 2.5-6 7-6 0 3.5-2.5 6-7 6z"/></symbol><symbol id="i-growth" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></symbol><symbol id="i-scout" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol><symbol id="i-roles" viewBox="0 0 24 24"><path d="M4 6h9M19 6h1M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="16" cy="6" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="17" cy="18" r="2.2"/></symbol><symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 16v4h16v-4"/></symbol><symbol id="i-guide" viewBox="0 0 24 24"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5C20 4.7 19.3 4 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol></svg>
+<header class="side" id="side">
+  <div class="brand"><h1>FM squad lab</h1><button class="ic" id="menu-close" aria-label="Close menu"><svg class="ni" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <nav class="tabs" aria-label="Views">
+    <p class="nav-h" id="ng-match">Match</p>
+    <div role="group" aria-labelledby="ng-match">
+      <a href="#xi"><svg class="ni" aria-hidden="true"><use href="#i-xi"/></svg><span>Best XI</span></a>
+      <a href="#tactics"><svg class="ni" aria-hidden="true"><use href="#i-tactics"/></svg><span>Tactics</span></a>
+      <a href="#oppr"><svg class="ni" aria-hidden="true"><use href="#i-opp"/></svg><span>Opponent</span></a>
+      <a href="#games"><svg class="ni" aria-hidden="true"><use href="#i-games"/></svg><span>Matches</span></a>
     </div>
-    <div class="pickers">
-      <label for="ds">Dataset<select id="ds"></select></label>
-      <label for="ver">Game<select id="ver"></select></label>
+    <p class="nav-h" id="ng-players">Players</p>
+    <div role="group" aria-labelledby="ng-players">
+      <a href="#squad"><svg class="ni" aria-hidden="true"><use href="#i-squad"/></svg><span>Squad</span></a>
+      <a href="#player"><svg class="ni" aria-hidden="true"><use href="#i-player"/></svg><span>Player</span></a>
+      <a href="#matrix"><svg class="ni" aria-hidden="true"><use href="#i-matrix"/></svg><span>Role matrix</span></a>
+      <a href="#compare"><svg class="ni" aria-hidden="true"><use href="#i-compare"/></svg><span>Compare</span></a>
     </div>
-  </div>
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-xi" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-opp" viewBox="0 0 24 24"><circle cx="6.5" cy="15.5" r="3.5"/><circle cx="17.5" cy="15.5" r="3.5"/><path d="M10 15.5h4M4 13l2-7h3l1 6M20 13l-2-7h-3l-1 6"/></symbol><symbol id="i-tactics" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M6.5 6.5l3 3m0-3l-3 3"/><circle cx="16.5" cy="16.5" r="2"/><path d="M8 16c2.5 0 5-2.5 6-6m0 0h-2.5m2.5 0v2.5"/></symbol><symbol id="i-squad" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.2c2.6.4 4.5 2.8 4.5 5.8"/></symbol><symbol id="i-player" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></symbol><symbol id="i-matrix" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></symbol><symbol id="i-compare" viewBox="0 0 24 24"><path d="M4 8h14l-3-3M20 16H6l3 3"/></symbol><symbol id="i-plan" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M7 14h3v3H7z"/></symbol><symbol id="i-wages" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01M18 12h.01"/></symbol><symbol id="i-room" viewBox="0 0 24 24"><path d="M8 3L3 6l2 5 3-1v11h8V10l3 1 2-5-5-3c-.6 1.7-2.2 3-4 3S8.6 4.7 8 3z"/></symbol><symbol id="i-games" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.5 4.4H9.7l-1.5-4.4z"/><path d="M12 3v4.5M15.8 10.3l4.4-1.4M14.3 14.7l2.7 3.8M9.7 14.7L7 18.5M8.2 10.3L3.8 8.9"/></symbol><symbol id="i-u19" viewBox="0 0 24 24"><path d="M12 21v-9"/><path d="M12 12C12 8 9 5 4 5c0 4 3 7 8 7z"/><path d="M12 10c0-3.5 2.5-6 7-6 0 3.5-2.5 6-7 6z"/></symbol><symbol id="i-growth" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></symbol><symbol id="i-scout" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></symbol><symbol id="i-roles" viewBox="0 0 24 24"><path d="M4 6h9M19 6h1M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="16" cy="6" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="17" cy="18" r="2.2"/></symbol><symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 16v4h16v-4"/></symbol></svg>
-  <nav class="tabs scroll" aria-label="Views">
-    <p class="nav-h" aria-hidden="true">Squad</p>
-    <a href="#xi"><svg class="ni" aria-hidden="true"><use href="#i-xi"/></svg><span>Best XI</span></a>
-    <a href="#tactics"><svg class="ni" aria-hidden="true"><use href="#i-tactics"/></svg><span>Tactics</span></a>
-    <a href="#oppr"><svg class="ni" aria-hidden="true"><use href="#i-opp"/></svg><span>Opponent</span></a>
-    <a href="#squad"><svg class="ni" aria-hidden="true"><use href="#i-squad"/></svg><span>Squad</span></a>
-    <a href="#player"><svg class="ni" aria-hidden="true"><use href="#i-player"/></svg><span>Player</span></a>
-    <a href="#matrix"><svg class="ni" aria-hidden="true"><use href="#i-matrix"/></svg><span>Role matrix</span></a>
-    <a href="#compare"><svg class="ni" aria-hidden="true"><use href="#i-compare"/></svg><span>Compare</span></a>
-    <p class="nav-h" aria-hidden="true">Club</p>
-    <a href="#plan"><svg class="ni" aria-hidden="true"><use href="#i-plan"/></svg><span>Planning</span></a>
-    <a href="#wages"><svg class="ni" aria-hidden="true"><use href="#i-wages"/></svg><span>Salaries</span></a>
-    <a href="#room"><svg class="ni" aria-hidden="true"><use href="#i-room"/></svg><span>Dressing room</span></a>
-    <a href="#games"><svg class="ni" aria-hidden="true"><use href="#i-games"/></svg><span>Matches</span></a>
-    <p class="nav-h" aria-hidden="true">Development</p>
-    <a href="#u19"><svg class="ni" aria-hidden="true"><use href="#i-u19"/></svg><span>U19</span></a>
-    <a href="#growth"><svg class="ni" aria-hidden="true"><use href="#i-growth"/></svg><span>Development</span></a>
-    <p class="nav-h" aria-hidden="true">Recruitment</p>
-    <a href="#scout"><svg class="ni" aria-hidden="true"><use href="#i-scout"/></svg><span>Scouting</span></a>
-    <p class="nav-h" aria-hidden="true">Data</p>
-    <a href="#roles"><svg class="ni" aria-hidden="true"><use href="#i-roles"/></svg><span>Role editor</span></a>
-    <a href="#import"><svg class="ni" aria-hidden="true"><use href="#i-import"/></svg><span>Import</span></a>
+    <p class="nav-h" id="ng-club">Club</p>
+    <div role="group" aria-labelledby="ng-club">
+      <a href="#plan"><svg class="ni" aria-hidden="true"><use href="#i-plan"/></svg><span>Planning</span></a>
+      <a href="#wages"><svg class="ni" aria-hidden="true"><use href="#i-wages"/></svg><span>Salaries</span></a>
+      <a href="#room"><svg class="ni" aria-hidden="true"><use href="#i-room"/></svg><span>Dressing room</span></a>
+    </div>
+    <p class="nav-h" id="ng-future">Future</p>
+    <div role="group" aria-labelledby="ng-future">
+      <a href="#u19"><svg class="ni" aria-hidden="true"><use href="#i-u19"/></svg><span>U19</span></a>
+      <a href="#growth"><svg class="ni" aria-hidden="true"><use href="#i-growth"/></svg><span>Development</span></a>
+      <a href="#scout"><svg class="ni" aria-hidden="true"><use href="#i-scout"/></svg><span>Scouting</span></a>
+    </div>
+    <p class="nav-h" id="ng-reference">Reference</p>
+    <div role="group" aria-labelledby="ng-reference">
+      <a href="#guide"><svg class="ni" aria-hidden="true"><use href="#i-guide"/></svg><span>Role guide</span></a>
+      <a href="#roles"><svg class="ni" aria-hidden="true"><use href="#i-roles"/></svg><span>Role editor</span></a>
+      <a href="#import"><svg class="ni" aria-hidden="true"><use href="#i-import"/></svg><span>Import</span></a>
+    </div>
   </nav>
 </header>
+<div class="scrim" id="scrim" hidden></div>
 
-<main>
+<div class="page">
+<div class="bar">
+  <button class="ic" id="menu" aria-label="Open menu" aria-expanded="false" aria-controls="side"><svg class="ni" aria-hidden="true"><use href="#i-menu"/></svg></button>
+  <p class="sub" id="note"></p>
+  <div class="pickers">
+    <label for="ds"><span>Dataset</span><select id="ds"></select></label>
+    <label for="ver"><span>Game</span><select id="ver"></select></label>
+    <a class="btn" href="#import" id="bar-imp"><svg class="ni" aria-hidden="true"><use href="#i-import"/></svg>Import</a>
+  </div>
+</div>
+
+<main id="main" tabindex="-1">
   <section id="v-xi" class="view">
-    <h2 id="xi-h"></h2>
-    <p class="weakline" id="xi-sub"></p>
+    <header class="vh"><div><h2>Best XI</h2><p class="vd">Your strongest line-up for a formation, and who is next in every position.</p></div><div class="vact"><label for="xi-f">Formation <select id="xi-f"></select></label></div></header>
+    <div class="tiles" id="xi-tiles"></div>
     <div class="ctl">
-      <label for="xi-f">Formation <select id="xi-f"></select></label>
-      <label class="chk" for="xi-fam"><input type="checkbox" id="xi-fam"> Penalise players out of position</label>
-      <button id="xi-reset">Reset roles</button>
       <span id="xi-shape"></span>
+      <label class="chk" for="xi-fam"><input type="checkbox" id="xi-fam"> Penalise players out of position</label>
+      <button id="xi-reset" class="quiet">Reset roles</button>
     </div>
     <div class="xi xi3">
-      <div class="pitch" id="pitch"></div>
+      <div><div class="pitch" id="pitch"></div>
+        <div class="plegend"><span><i class="lr weak-k"></i>Weakest spots</span><span>Click a player to change that slot's role</span></div></div>
       <div class="insp card" id="xi-insp"></div>
-      <div class="xdepth">
+      <div class="xdepth card">
         <h3>Depth chart</h3>
-        <p class="note">Starters and the next two options from the rest of the squad. Click a row or a player on the pitch to change that slot's role.</p>
         <div class="scroll"><table class="stack" id="xi-depth"></table></div>
       </div>
     </div>
   </section>
 
   <section id="v-squad" class="view">
-    <h2 id="sq-h"></h2>
-    <p class="weakline" id="sq-sub"></p>
+    <header class="vh"><div><h2>Squad</h2><p class="vd">Everyone in the squad, with the role that suits them best.</p></div></header>
+    <div class="tiles" id="sq-tiles"></div>
     <div class="panels">
+      <div class="card"><h3>Players per position</h3><div id="sq-dep" class="cols2"></div></div>
       <div class="card"><h3>Age profile</h3><div id="sq-age"></div></div>
       <div class="card"><h3>Contracts ending</h3><div id="sq-con"></div></div>
-      <div class="card"><h3>Players per position</h3><div id="sq-dep" class="cols2"></div></div>
     </div>
     <div class="ctl">
       <input type="search" id="sq-q" placeholder="Search name, position or nation" aria-label="Search players">
       <label for="sq-grp">Show <select id="sq-grp"><option value="ALL">All players</option><option value="GK">Goalkeepers</option><option value="DEF">Defenders</option><option value="MID">Midfielders</option><option value="ATT">Attackers</option></select></label>
+      <span class="note">Untick a player to leave them out of the Best XI.</span>
     </div>
-    <p class="note">Untick a player to leave them out of the Best XI (injured, suspended or for sale).</p>
-    <div class="scroll"><table id="sq-t"></table></div>
+    <div class="scroll frame"><table id="sq-t" class="pin"></table></div>
     <div id="sq-more"></div>
   </section>
 
   <section id="v-plan" class="view">
-    <h2>Squad planning</h2>
-    <p class="weakline" id="plan-sub"></p>
+    <header class="vh"><div><h2>Planning</h2><p class="vd">Cover, succession, contracts and what to buy next.</p></div></header>
+    <div class="tiles" id="plan-tiles"></div>
     <div id="plan-body"></div>
   </section>
 
   <section id="v-wages" class="view">
-    <h2 id="wg-h">Salaries</h2>
-    <p class="weakline" id="wg-sub"></p>
-    <div class="ctl">
-      <label for="wg-who">Players <select id="wg-who"></select></label>
-      <label for="wg-f">Show <select id="wg-f"><option value="all">Everyone</option><option value="over">Overpaid</option><option value="under">Underpaid</option></select></label>
-    </div>
-    <div class="isl"><div class="card wchartbox s2" id="wg-chart"></div><div class="col" id="wg-side"></div></div>
-    <div id="wg-body" style="margin-top:20px"></div>
+    <header class="vh"><div><h2>Salaries</h2><p class="vd"><span id="wg-sub"></span></p></div><div class="vact"><label for="wg-who">Players <select id="wg-who"></select></label><label for="wg-f">Show <select id="wg-f"><option value="all">Everyone</option><option value="over">Overpaid</option><option value="under">Underpaid</option></select></label></div></header>
+    <div class="tiles" id="wg-tiles"></div>
+    <div class="lead"><div class="card wchartbox" id="wg-chart"></div><div class="col" id="wg-side"></div></div>
+    <div id="wg-body"></div>
   </section>
 
   <section id="v-room" class="view">
-    <h2>Dressing room</h2>
-    <p class="weakline" id="room-sub"></p>
+    <header class="vh"><div><h2>Dressing room</h2><p class="vd">Who needs a talk, who leads, and who should learn from whom.</p></div></header>
+    <div class="tiles" id="room-tiles"></div>
     <div id="room-body"></div>
   </section>
 
   <section id="v-games" class="view">
-    <h2>Matches</h2>
-    <p class="weakline" id="games-sub"></p>
+    <header class="vh"><div><h2>Matches</h2><p class="vd">Form against quality, set pieces and workload.</p></div></header>
+    <div class="tiles" id="games-tiles"></div>
     <div id="games-body"></div>
   </section>
 
   <section id="v-u19" class="view">
-    <h2 id="u19-h">Under-19s</h2>
-    <p class="weakline" id="u19-sub"></p>
-    <div class="ctl" id="u19-ctl"></div>
+    <header class="vh"><div><h2>Under-19s</h2><p class="vd">Your youth team and senior players aged 19 or under, and how close they are.</p></div><div class="vact"><span id="u19-ctl"></span></div></header>
+    <div class="tiles" id="u19-tiles"></div>
     <div class="xi">
       <div class="pitch" id="u19-pitch"></div>
       <div class="card" id="u19-side"></div>
     </div>
-    <div id="u19-body" style="margin-top:20px"></div>
+    <div id="u19-body"></div>
   </section>
 
   <section id="v-scout" class="view">
-    <h2 id="sc-h">Scouting</h2>
-    <p class="note" id="sc-note"></p>
-    <div class="ctl">
-      <label for="sc-list">List <select id="sc-list"></select></label>
-      <input type="search" id="sc-q" placeholder="Search name, club, position or nation" aria-label="Search scouted players">
-      <label for="sc-grp">Show <select id="sc-grp"><option value="ALL">All players</option><option value="GK">Goalkeepers</option><option value="DEF">Defenders</option><option value="MID">Midfielders</option><option value="ATT">Attackers</option></select></label>
-      <label class="chk" for="sc-up"><input type="checkbox" id="sc-up"> Only players who would start or rival a starter</label>
-    </div>
+    <header class="vh"><div><h2>Scouting</h2><p class="vd"><span id="sc-note"></span></p></div><div class="vact"><label for="sc-list">List <select id="sc-list"></select></label></div></header>
+    <div class="tiles" id="sc-tiles"></div>
     <div class="xi">
       <div class="pitch" id="sc-pitch"></div>
       <div class="card" id="sc-short"></div>
     </div>
-    <div class="scroll" style="margin-top:20px"><table id="sc-t"></table></div>
+    <div class="ctl" id="sc-ctl">
+      <input type="search" id="sc-q" placeholder="Search name, club, position or nation" aria-label="Search scouted players">
+      <label for="sc-grp">Show <select id="sc-grp"><option value="ALL">All players</option><option value="GK">Goalkeepers</option><option value="DEF">Defenders</option><option value="MID">Midfielders</option><option value="ATT">Attackers</option></select></label>
+      <label class="chk" for="sc-up"><input type="checkbox" id="sc-up"> Only players who would start or rival a starter</label>
+    </div>
+    <div class="scroll frame"><table id="sc-t" class="pin2"></table></div>
     <div id="sc-more"></div>
   </section>
 
   <section id="v-player" class="view">
-    <div class="ctl">
+    <div class="ctl plctl">
       <div class="plnav"><button id="pl-prev" aria-label="Previous player">‹</button>
-      <label for="pl-sel">Player <select id="pl-sel"></select></label>
+      <label for="pl-sel"><span class="sr">Player</span><select id="pl-sel"></select></label>
       <button id="pl-next" aria-label="Next player">›</button></div>
       <button id="pl-cmp">Add to compare</button>
       <label class="chk" for="pl-av" id="pl-avl"><input type="checkbox" id="pl-av"> Available for selection</label>
@@ -156,92 +164,109 @@
   </section>
 
   <section id="v-matrix" class="view">
-    <h2>Who fits which role</h2>
+    <header class="vh"><div><h2>Role matrix</h2><p class="vd">Every player against every role in one area of the pitch. Fit is out of 100.</p></div></header>
     <div class="ctl">
       <label for="mx-g">Area <select id="mx-g"></select></label>
       <label id="mx-phl" for="mx-ph">Phase <select id="mx-ph"><option value="ip">In possession</option><option value="oop">Out of possession</option></select></label>
       <label class="chk" for="mx-nat"><input type="checkbox" id="mx-nat"> Only players who already play there</label>
+      <span class="note">Outlined: the player's best role here. Click a code to sort.</span>
     </div>
-    <p class="note">Each cell is the role fit out of 100. The outlined cell is that player's best role in this area. Click a role to sort by it.</p>
-    <div class="scroll"><table class="mx" id="mx-t"></table></div>
+    <div class="scroll frame"><table class="mx pin" id="mx-t"></table></div>
+    <div id="mx-key"></div>
   </section>
 
   <section id="v-compare" class="view">
-    <h2>Compare players</h2>
-    <div class="ctl">
-      <label for="cmp0"><span class="sw" style="background:var(--c1)"></span><select id="cmp0"></select></label>
-      <label for="cmp1"><span class="sw" style="background:var(--c2)"></span><select id="cmp1"></select></label>
-      <label for="cmp2"><span class="sw" style="background:var(--c3)"></span><select id="cmp2"></select></label>
+    <header class="vh"><div><h2>Compare</h2><p class="vd">Up to three players side by side, with a written report.</p></div></header>
+    <div class="ctl cmpctl">
+      <label for="cmp0"><span class="sw" style="background:var(--c1)"></span><span class="sr">First player</span><select id="cmp0"></select></label>
+      <label for="cmp1"><span class="sw" style="background:var(--c2)"></span><span class="sr">Second player</span><select id="cmp1"></select></label>
+      <label for="cmp2"><span class="sw" style="background:var(--c3)"></span><span class="sr">Third player</span><select id="cmp2"></select></label>
     </div>
     <div id="cmp-body"></div>
   </section>
 
   <section id="v-growth" class="view">
-    <h2 id="gr-h">Development</h2>
-    <div class="ctl"><label for="gr-base">Compared with <select id="gr-base"></select></label></div>
-    <p class="note">Total change in attribute points since the earlier export, with the biggest moves listed under each player.</p>
+    <header class="vh"><div><h2>Development</h2><p class="vd">Attribute points gained or lost since an earlier export.</p></div><div class="vact"><label for="gr-base">Compared with <select id="gr-base"></select></label></div></header>
+    <div class="tiles" id="gr-tiles"></div>
     <div id="gr-body"></div>
   </section>
 
   <section id="v-oppr" class="view">
-    <h2 id="or-h">Opponent report</h2>
-    <p class="weakline" id="or-sub"></p>
-    <div class="ctl" id="or-ctl"></div>
+    <header class="vh"><div><h2>Opponent</h2><p class="vd"><span id="or-sub"></span></p></div><div class="vact"><span id="or-ctl" class="vact"></span></div></header>
     <div id="or-body"></div>
   </section>
 
   <section id="v-tactics" class="view">
-    <h2>Tactics</h2>
-    <p class="note">Pick the kind of football you want. Styles are ranked by how well they match your picks and how well your squad fits them. Advice is summarised from FM26 guides, forums and tests; each part links its sources.</p>
+    <header class="vh"><div><h2>Tactics</h2><p class="vd">Pick the football you want. Styles are ranked by your picks and by how well your squad fits.</p></div></header>
     <div class="tagpick" id="tc-tags" role="group" aria-label="Kind of football"></div>
     <div class="stylelist" id="tc-list"></div>
     <div id="tc-body"></div>
     <div id="tc-opp"></div>
   </section>
 
+  <section id="v-guide" class="view">
+    <header class="vh"><div><h2>Role guide</h2><p class="vd">What every role does, which attributes matter and why, and who in your squad fits.</p></div></header>
+    <div class="gd-wrap" id="gd-wrap">
+      <aside class="card gd-list">
+        <input type="search" id="gd-q" placeholder="Search roles, e.g. mezzala" aria-label="Search roles">
+        <div id="gd-seg"></div>
+        <div id="gd-index"></div>
+      </aside>
+      <div id="gd-body"></div>
+    </div>
+  </section>
+
   <section id="v-roles" class="view">
-    <h2>Role editor</h2>
+    <header class="vh"><div><h2>Role editor</h2><p class="vd">Change which attributes count for a role. Every score updates straight away.</p></div><div class="vact"><button id="ro-reset">Reset this role</button><button id="ro-resetall" class="quiet">Reset everything</button></div></header>
     <div class="ctl">
       <label for="ro-sel">Role <select id="ro-sel"></select></label>
       <label for="ro-kw">Key weight <input type="number" id="ro-kw" min="0" max="10" step="0.5"></label>
       <label for="ro-pw">Preferred weight <input type="number" id="ro-pw" min="0" max="10" step="0.5"></label>
       <label for="ro-ew">Match-engine weight <input type="number" id="ro-ew" min="0" max="3" step="0.25"></label>
-      <button id="ro-reset">Reset this role</button>
-      <button id="ro-resetall">Reset all roles</button>
     </div>
-    <p class="note">Role fit is the weighted average of a role's key and preferred attributes, plus the physical attributes that match-engine tests show move results for that position, scaled to 100. Set the match-engine weight to 0 to use the role's attributes only. Click an attribute to cycle it: not used, preferred, key. Every score updates straight away, and your changes are kept in this browser for each game's role set.</p>
-    <p class="note" id="ro-ver"></p>
-    <div class="grid2">
+    <details class="help"><summary>How role fit is worked out</summary>
+      <p>Role fit is the weighted average of a role's key and preferred attributes, plus the physical attributes that match-engine tests show move results for that position, scaled to 100. Set the match-engine weight to 0 to use the role's own attributes only.</p>
+      <p>Click an attribute to cycle it: not used, preferred, key. Your changes are kept in this browser for each game's role set.</p>
+      <p id="ro-ver"></p></details>
+    <div class="lead">
       <div id="ro-body"></div>
-      <div class="card"><h3 id="ro-toph">Best players for this role</h3><div id="ro-top"></div></div>
+      <div class="col"><div class="card"><h3 id="ro-toph">Best players for this role</h3><div id="ro-top"></div></div><div class="card" id="ro-eng"></div></div>
     </div>
   </section>
 
   <section id="v-import" class="view">
-    <h2>Bring in your squad, youth team, a scouting list or your next opponent</h2>
-    <div class="imp">
-      <div>
-        <p class="ctl"><label for="imp-kind">This file is <select id="imp-kind"><option value="squad">My squad (senior team)</option><option value="youth">Youth team</option><option value="scout">A scouting list</option><option value="opp">Next opponent</option></select></label> <label for="imp-ver">from <select id="imp-ver"></select></label></p>
-        <p class="ctl"><label for="imp-name">Name it <input id="imp-name" type="text" maxlength="60" placeholder="e.g. Rijeka, January 2027"></label> <span class="note">Leave it empty to use the file name. You can rename imports in the list below.</span></p>
+    <header class="vh"><div><h2>Import</h2><p class="vd">Load your squad, youth team, a scouting list or your next opponent. Files stay in this browser.</p></div></header>
+    <div class="lead">
+      <div class="card">
+        <div class="form2">
+          <label for="imp-kind">What is in the file<select id="imp-kind"><option value="squad">My squad (senior team)</option><option value="youth">Youth team</option><option value="scout">A scouting list</option><option value="opp">Next opponent</option></select></label>
+          <label for="imp-ver">Which game<select id="imp-ver"></select></label>
+          <label for="imp-name" class="w2">Name (optional)<input id="imp-name" type="text" maxlength="60" placeholder="e.g. Rijeka, January 2027"></label>
+        </div>
         <label class="drop" id="drop" for="file">
           <input type="file" id="file" accept=".csv,.txt,.tsv,.rtf,.html,.htm">
-          <b>Drop an export here</b>
-          <span class="mut">CSV, FM web page (.html) or FM text file (.rtf). Or click to choose a file.</span>
+          <svg class="ni" aria-hidden="true"><use href="#i-import"/></svg>
+          <b>Drop an export here, or click to choose</b>
+          <span class="mut">CSV, FM web page (.html) or FM text file (.rtf)</span>
         </label>
-        <label for="paste"><b>Or paste the text</b></label>
-        <textarea id="paste" rows="6" placeholder="Player;Position;Age;Acc;Agi;…"></textarea>
-        <p><button class="pri" id="paste-go">Load pasted text</button></p>
         <div id="imp-msg"></div>
+        <details><summary>Paste text instead</summary>
+          <label for="paste" class="sr">Text to import</label>
+          <textarea id="paste" rows="6" placeholder="Player;Position;Age;Acc;Agi;…"></textarea>
+          <p><button class="pri" id="paste-go">Load pasted text</button></p></details>
       </div>
-      <div class="howto card" id="howto"></div>
+      <div class="card"><h3>Your datasets</h3><div id="imp-list"></div>
+        <p class="note">Export again later in the season and the Development page compares the two.</p></div>
     </div>
-    <div class="card viewkit" id="viewkit"></div>
-    <h3 style="margin-top:28px">Datasets</h3>
-    <p class="note">Imports are kept in this browser so you can track development between exports. Export again later in the season and the Development view compares the two. Youth teams and scouting lists are kept separately and shown with whichever squad is showing.</p>
-    <div id="imp-list"></div>
+    <div class="two">
+      <div class="howto card" id="howto"></div>
+      <div class="card viewkit" id="viewkit"></div>
+    </div>
   </section>
+
 </main>
-<footer>Fan-made tool, not affiliated with Sports Interactive or SEGA. Role scores weigh each role's key attributes and can be changed in the Role editor. Tactics, trait and retraining advice is summarised from community guides and tests, with links to each source.</footer>
+<footer>Fan-made tool, not affiliated with Sports Interactive or SEGA. Role scores weigh each role's key attributes and can be changed in the Role editor. Role, tactics, trait and retraining advice is summarised from guides, forums and tests, with links to each source.</footer>
+</div>
 
 <script src="js/hub.js"></script>
 <script src="js/data.js"></script>
@@ -249,8 +274,9 @@
 <script src="js/versions.js"></script>
 <script src="js/parse.js"></script>
 <script src="js/knowledge.js"></script>
+<script src="js/roleguide.js"></script>
 <script src="js/sample.js"></script>
 <script src="js/app.js"></script>
-<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('#paste,#sq-q,#sc-q').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('#paste,#sq-q,#sc-q,#gd-q').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
 </body>
 </html>
