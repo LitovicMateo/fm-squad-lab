@@ -1480,7 +1480,7 @@ const beats = (a, b) => a != null && b != null && Math.round(a) > Math.round(b);
 function renderScout() {
   const snap = pickScout(), L0 = scoutSnaps();
   $('#sc-list').innerHTML = L0.map(s => `<option value="${esc(s.id)}"${s.id === snap?.id ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
-  $('#sc-q').value = S.scq; $('#sc-up').checked = S.scup; $('#sc-age').value = S.scage;
+  $('#sc-q').value = S.scq; $('#sc-up').checked = S.scup; $('#sc-age').value = S.scage; $('#sc-u19').checked = ui.scU19 !== false;
   if (!SCOUT) {
     $('#sc-note').innerHTML = 'Targets scored against your Best XI.'; tiles('#sc-tiles', []);
     $('#sc-ctl').hidden = $('#sc-key').hidden = $('#sc-xi').hidden = true;
@@ -1497,12 +1497,36 @@ function renderScout() {
   const project = o => { o.y = SC_YEARS.map(t => at(o, t)); const sp = SPREAD(growOf(o.p).stars); o.range = SC_YEARS.map(t => o.p.ageN == null ? '' : `${Math.round(at(o, t, sp[0]))}–${Math.round(at(o, t, sp[1]))}`); return o; };
   for (const g of G) { g.own.forEach(project); g.sty = g.st ? g.st.y : SC_YEARS.map(() => null); }
 
-  // every scouted player goes in each slot he plays; one who plays none of them goes where he fits best
+  // a player goes in each slot he plays; one who plays none of them goes where he fits best
+  const placeOf = p => {
+    const can = G.filter(g => (g.code === 'GK') === p.gk), gs = can.filter(g => p.gk || p.pos.has(g.code)), score = g => slotFit(p, g.role) * fam(p, g.code);
+    return gs.length ? {gs, moved: false} : {gs: can.sort((a, b) => score(b) - score(a)).slice(0, 1), moved: true};
+  };
+  // your under-19s, as on the U19 page: the youth team and seniors aged 19 or under
+  const kids = [...(YOUTH ? YOUTH.players : []), ...DATA.players.filter(p => p.ageN != null && p.ageN <= U19_AGE)], isKid = new Set(kids), showKids = ui.scU19 !== false && kids.length > 0;
+  if (showKids) {
+    for (const p of kids) {
+      const {gs, moved} = placeOf(p);
+      for (const g of gs) if (!g.own.some(o => o.p === p)) g.own.push(project({p, v: slotScore(p, g.code, g.role), tag: p.youth ? 'Youth team' : 'Senior squad', moved}));
+    }
+    // the level to beat: the best under-19 in the slot, at each point in time
+    for (const g of G) {
+      const L = g.own.filter(o => isKid.has(o.p));
+      if (!L.length) continue;
+      const most = f => { const v = L.map(f).filter(x => x != null); return v.length ? Math.max(...v) : null; };
+      g.kid = L.reduce((a, o) => (o.y[2] ?? o.v) > (a.y[2] ?? a.v) ? o : a).p;
+      g.kids = {now: most(o => o.v), y: SC_YEARS.map((t, i) => most(o => o.y[i]))};
+    }
+  }
+  const kidTxt = (g, o) => {
+    if (!g.kids || o.own) return '';
+    const now = beats(o.v, g.kids.now), i = o.y.findIndex((v, k) => beats(v, g.kids.y[k])), late = beats(o.y[2], g.kids.y[2]);
+    return now ? (o.y[2] == null ? 'Beats your U19s now' : late ? 'Beats your U19s, now and later' : 'Beats your U19s now, not later') : i >= 0 ? `Beats your U19s in ${SC_YEARS[i]} year${SC_YEARS[i] > 1 ? 's' : ''}` : 'Not above your best U19';
+  };
+
+  // every scouted player
   const all = SCOUT.players.map(p => {
-    const own = atClub(p.name), score = g => slotFit(p, g.role) * fam(p, g.code), can = G.filter(g => (g.code === 'GK') === p.gk);
-    let gs = can.filter(g => p.gk || p.pos.has(g.code));
-    const moved = !gs.length;
-    if (moved) gs = can.sort((a, b) => score(b) - score(a)).slice(0, 1);
+    const own = atClub(p.name), {gs, moved} = placeOf(p);
     const spots = gs.map(g => {
       const o = project({p, g, own, moved, v: slotScore(p, g.code, g.role)});
       o.gain = Math.round(o.v) - (g.st ? Math.round(g.st.v) : 0);
@@ -1530,6 +1554,7 @@ function renderScout() {
   if (S.scgrp !== 'ALL' && !G.some(g => g.key === S.scgrp)) S.scgrp = 'ALL';
   $('#sc-grp').innerHTML = `<option value="ALL">All positions</option>${G.map(g => `<option value="${g.key}"${g.key === S.scgrp ? ' selected' : ''}>${g.lab}: ${esc(namesOnce(g.role).toLowerCase())}</option>`).join('')}`;
   $('#sc-ctl').hidden = $('#sc-key').hidden = false;
+  $('#sc-u19l').hidden = !kids.length; $('#sc-u19k').hidden = !showKids;
   $('#sc-go').hidden = !sl.length; $('#sc-go').textContent = `See your Best XI with ${sl.length} shortlisted`;
 
   const q = fold(S.scq.trim()), filtered = !!q || S.scup || !!S.scage;
@@ -1543,11 +1568,11 @@ function renderScout() {
     <thead><tr>${th('name', 'Player')}${th('age', 'Age')}${th('now', 'Now', 'c')}${th('y1', '1 year', 'c')}${th('y3', '3 years', 'c')}${th('y5', '5 years', 'c')}${th('gain', 'Gain now', 'c')}<th>Verdict</th>${money ? th('value', 'Value and wage') : ''}${exp ? th('exp', 'Expires') : ''}<th><span class="sr">Compare</span></th></tr></thead>`;
   const chip = (v, beat, tip) => `<td class="c">${v == null ? '<span class="mut">–</span>' : `<span class="fit ${fc(v)}${beat ? ' top' : ''}"${tip ? ` title="${tip}"` : ''}>${Math.round(v)}</span>`}</td>`;
   const row = (g, o) => {
-    const p = o.p, mine = !!o.tag, sub = mine ? `Your ${o.tag.toLowerCase()}` : [p.posStr, p.club].filter(Boolean).map(esc).join(' · ');
-    const cmp = mine || !g.st ? '' : `<button data-scmp="${esc(JSON.stringify([pk(p), g.st.p.name, g.bk?.p.name].filter(Boolean)))}" aria-label="Compare ${esc(p.name)} with your players here">Compare</button>`;
-    return `<tr${mine ? ' class="own"' : ''}><td><div class="sc-n">${mine || o.own ? '<i></i>' : `<input type="checkbox" data-sl="${esc(p.name)}" data-g="${g.key}"${on.has(p.name) ? ' checked' : ''} aria-label="Shortlist ${esc(p.name)}">`}<span><button class="lnk" data-p="${esc(pk(p))}">${esc(p.name)}</button>${sub ? `<small>${sub}</small>` : ''}${o.moved ? '<small class="sc-mv">would need retraining here</small>' : ''}</span></div></td>
+    const p = o.p, mine = !!o.tag, kid = mine && showKids && isKid.has(p), sub = mine ? (kid ? `U19 · ${o.tag.toLowerCase()}` : `Your ${o.tag.toLowerCase()}`) : [p.posStr, p.club].filter(Boolean).map(esc).join(' · ');
+    const cmp = mine || !g.st ? '' : `<button data-scmp="${esc(JSON.stringify([...new Set([pk(p), pk(g.st.p), g.kid ? pk(g.kid) : g.bk?.p.name].filter(Boolean))]))}" aria-label="Compare ${esc(p.name)} with your players here">Compare</button>`;
+    return `<tr${mine ? ` class="own${kid ? ' kid' : ''}"` : ''}><td><div class="sc-n">${mine || o.own ? '<i></i>' : `<input type="checkbox" data-sl="${esc(p.name)}" data-g="${g.key}"${on.has(p.name) ? ' checked' : ''} aria-label="Shortlist ${esc(p.name)}">`}<span><button class="lnk" data-p="${esc(pk(p))}">${esc(p.name)}</button>${sub ? `<small>${sub}</small>` : ''}${o.moved ? '<small class="sc-mv">would need retraining here</small>' : ''}</span></div></td>
       <td>${esc(p.age || '–')}</td>${chip(o.v, !mine && beats(o.v, g.st?.v))}${o.y.map((v, i) => chip(v, !mine && beats(v, g.sty[i]), v == null ? '' : `Range ${o.range[i]}`)).join('')}
-      <td class="c">${mine ? '' : `<span class="${gainCls(o.gain)}">${signed(o.gain)}</span>`}</td><td>${mine ? '' : `<span class="verdict v-${o.vd[1]}">${o.vd[0]}</span>`}</td>
+      <td class="c">${mine ? '' : `<span class="${gainCls(o.gain)}">${signed(o.gain)}</span>`}</td><td>${mine ? '' : `<span class="verdict v-${o.vd[1]}">${o.vd[0]}</span>${kidTxt(g, o) ? `<small>${kidTxt(g, o)}</small>` : ''}`}</td>
       ${money ? `<td>${esc(p.value || '')}${p.wage ? `<small>${esc(p.wage)}</small>` : ''}</td>` : ''}${exp ? `<td>${esc(p.expires || '')}</td>` : ''}<td>${cmp}</td></tr>`;
   };
   const CAP = 40, cols = 9 + money + exp;
@@ -2607,6 +2632,7 @@ document.addEventListener('change', e => {
   else if (id === 'wg-who') { S.wwho = t.value; renderWages(); }
   else if (id === 'wg-f') { S.wf = t.value; renderWages(); }
   else if (id === 'sc-grp') { S.scgrp = t.value; renderScout(); }
+  else if (id === 'sc-u19') { ui.scU19 = t.checked; saveUI(); renderScout(); }
   else if (id === 'sc-age') { S.scage = t.value; renderScout(); }
   else if (id === 'sc-up') { S.scup = t.checked; renderScout(); }
   else if (id === 'xi-f') { ui.formation = t.value; S.slot = null; saveUI(); renderXI(); }
