@@ -139,17 +139,22 @@
   <section id="v-scout" class="view">
     <header class="vh"><div><h2>Scouting</h2><p class="vd"><span id="sc-note"></span></p></div><div class="vact"><label for="sc-list">List <select id="sc-list"></select></label></div></header>
     <div class="tiles" id="sc-tiles"></div>
-    <div class="xi">
-      <div class="pitch" id="sc-pitch"></div>
-      <div class="card" id="sc-short"></div>
-    </div>
     <div class="ctl" id="sc-ctl">
       <input type="search" id="sc-q" placeholder="Search name, club, position or nation" aria-label="Search scouted players">
-      <label for="sc-grp">Show <select id="sc-grp"><option value="ALL">All players</option><option value="GK">Goalkeepers</option><option value="DEF">Defenders</option><option value="MID">Midfielders</option><option value="ATT">Attackers</option></select></label>
-      <label class="chk" for="sc-up"><input type="checkbox" id="sc-up"> Only players who would start or rival a starter</label>
+      <label for="sc-grp">Position <select id="sc-grp"></select></label>
+      <label for="sc-age">Age <select id="sc-age"><option value="">Any</option><option value="18">18 or under</option><option value="19">19 or under</option><option value="21">21 or under</option><option value="23">23 or under</option></select></label>
+      <label class="chk" for="sc-up"><input type="checkbox" id="sc-up"> Only players who could start, now or within 5 years</label>
+      <button id="sc-go" hidden></button>
     </div>
-    <div class="scroll frame"><table id="sc-t" class="pin2"></table></div>
-    <div id="sc-more"></div>
+    <p class="note" id="sc-key">Grades are role fit out of 100 in that slot. An outlined grade beats your starter's at the same point in time. Your own players are shaded. Projections are estimates from age, potential, personality and determination, not what the game will do.</p>
+    <div id="sc-body"></div>
+    <div id="sc-xi" tabindex="-1" hidden>
+      <h3 class="sech">Your Best XI with the shortlist</h3>
+      <div class="xi">
+        <div class="pitch" id="sc-pitch"></div>
+        <div class="card" id="sc-short"></div>
+      </div>
+    </div>
   </section>
 
   <section id="v-player" class="view">

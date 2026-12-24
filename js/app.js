@@ -3,7 +3,7 @@
 /* ---------- state ---------- */
 const ui = Object.assign({formation: '4-2-3-1', slotRoles: {}, fam: true, kw: 3, pw: 1, ew: 1, out: [], edits: {}, impVer: DEFAULT_VERSION, impKind: 'squad', tags: [], short: {}, scout: null, youth: null}, store.get('ui', {}));
 const saveUI = () => store.set('ui', ui);
-const S = {tab: 'xi', sel: null, q: '', grp: 'ALL', sort: {k: 'fit', d: -1}, cmp: [], base: null, mgrp: 'MC', mnat: true, msort: null, redit: 'BPD', slot: null, all: false, arm: null, scq: '', scgrp: 'ALL', scup: false, scs: {k: 'gain', d: -1}, scall: false, wwho: 'squad', wf: 'all', wsort: {k: 'diff', d: -1},
+const S = {tab: 'xi', sel: null, q: '', grp: 'ALL', sort: {k: 'fit', d: -1}, cmp: [], base: null, mgrp: 'MC', mnat: true, msort: null, redit: 'BPD', slot: null, all: false, arm: null, scq: '', scgrp: 'ALL', scup: false, scs: {k: 'now', d: -1}, scall: {}, scage: '', wwho: 'squad', wf: 'all', wsort: {k: 'diff', d: -1},
   snaps: [...sampleSnaps(), ...store.get('snaps', [])], cur: store.get('cur', 'sample-mid')};
 const saveSnaps = () => store.set('snaps', S.snaps.filter(s => !s.sample));
 let DATA = null, SCOUT = null, YOUTH = null, VER = DEFAULT_VERSION, ROLES = [], RB = {}, PHASED = false;
@@ -1455,80 +1455,125 @@ const signed = v => { const r = Math.round(v); return `${r > 0 ? '+' : r < 0 ? '
 const gainCls = v => v >= 2 ? 'gain-up' : v <= -3 ? 'gain-dn' : 'mut';
 const slotTag = s => `<b>${s.lab || s.code}</b> <span class="mut">${roleCodes(s.role)}</span>`;
 
+/* The slots of the formation, with slots that share a position and roles taken together */
+function scoutGroups(xi) {
+  const G = [];
+  for (const s of xi.slots) {
+    const key = s.code + ':' + s.role.map(r => r.id).join('/');
+    const g = G.find(x => x.key === key);
+    if (g) g.slots.push(s); else G.push({key, code: s.code, role: s.role, slots: [s], rows: []});
+  }
+  for (const g of G) {
+    g.lab = g.slots.map(s => s.lab || s.code).join(' and ');
+    const st = g.slots.filter(s => s.p).map(s => ({p: s.p, v: s.s, tag: 'Starter'}));
+    const bk = [...new Map(g.slots.flatMap(s => s.back).map(o => [o.p, o])).values()].sort((a, b) => b.s - a.s).slice(0, 1 + g.slots.length).map(o => ({p: o.p, v: o.s, tag: 'Back-up'}));
+    g.own = [...st, ...bk];
+    // the starter a new player would replace: the weaker one when two slots are taken together
+    g.st = st.length === g.slots.length ? st.reduce((a, o) => o.v < a.v ? o : a) : null;
+    g.bk = bk[0] || null;
+  }
+  return G;
+}
+const SC_YEARS = [1, 3, 5];
+/* Compared as shown, in whole points, so 79 against 78 reads +1 */
+const beats = (a, b) => a != null && b != null && Math.round(a) > Math.round(b);
 function renderScout() {
   const snap = pickScout(), L0 = scoutSnaps();
   $('#sc-list').innerHTML = L0.map(s => `<option value="${esc(s.id)}"${s.id === snap?.id ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
-  $('#sc-q').value = S.scq; $('#sc-grp').value = S.scgrp; $('#sc-up').checked = S.scup;
+  $('#sc-q').value = S.scq; $('#sc-up').checked = S.scup; $('#sc-age').value = S.scage;
   if (!SCOUT) {
-
-    $('#sc-note').innerHTML = 'Targets scored against your Best XI.'; $('#sc-ctl').hidden = true; tiles('#sc-tiles', []);
-    ['#sc-short', '#sc-t', '#sc-more', '#sc-pitch'].forEach(id => { $(id).innerHTML = ''; });
-    $('#sc-short').hidden = true;
-    $('#sc-more').innerHTML = emptyBox('No scouting list loaded', `${snap ? esc(listOf(snap).error) + ' ' : ''}Export a Player Search or a shortlist from FM and import it as "A scouting list". Every player is then scored in each slot of your Best XI.`, IMPORT_BTN);
+    $('#sc-note').innerHTML = 'Targets scored against your Best XI.'; tiles('#sc-tiles', []);
+    $('#sc-ctl').hidden = $('#sc-key').hidden = $('#sc-xi').hidden = true;
+    $('#sc-body').innerHTML = emptyBox('No scouting list loaded', `${snap ? esc(listOf(snap).error) + ' ' : ''}Export a Player Search or a shortlist from FM and import it as "A scouting list". Every player is then placed in the squad depth of your formation.`, IMPORT_BTN);
     return;
   }
-  const xi = computeXI();
-  const sl = shortlist().filter(n => SCOUT.byName.has(n) && !atClub(n));
+  const xi = computeXI(), G = scoutGroups(xi);
+  const sl = shortlist().filter(n => SCOUT.byName.has(n) && !atClub(n)), on = new Set(sl);
   ui.short[ui.scout] = sl;
-  const rows = SCOUT.players.map(p => { const o = slotFits(p, xi)[0]; return {p, o, vd: scoutVerdict(o, p), own: atClub(p.name)}; });
-  const ups = rows.filter(r => r.vd[1] === 'G').length;
-  $('#sc-ctl').hidden = $('#sc-short').hidden = false;
-  const riv = rows.filter(r => r.vd[0] === 'Rivals the starter').length, topR = [...rows].filter(r => r.o && !r.own).sort((a, b) => b.o.gain - a.o.gain)[0];
+
+  // now and in 1, 3 and 5 years, on the same growth curve as the Development tab of a player
+  const grow = new Map(), growOf = p => { if (!grow.has(p)) grow.set(p, devFactors(p)); return grow.get(p); };
+  const at = (o, t, k = 1) => !o || o.p.ageN == null ? null : devProject(o.v, o.p.ageN, t, growOf(o.p).m * k);
+  const project = o => { o.y = SC_YEARS.map(t => at(o, t)); const sp = SPREAD(growOf(o.p).stars); o.range = SC_YEARS.map(t => o.p.ageN == null ? '' : `${Math.round(at(o, t, sp[0]))}–${Math.round(at(o, t, sp[1]))}`); return o; };
+  for (const g of G) { g.own.forEach(project); g.sty = g.st ? g.st.y : SC_YEARS.map(() => null); }
+
+  // every scouted player goes in each slot he plays; one who plays none of them goes where he fits best
+  const all = SCOUT.players.map(p => {
+    const own = atClub(p.name), score = g => slotFit(p, g.role) * fam(p, g.code), can = G.filter(g => (g.code === 'GK') === p.gk);
+    let gs = can.filter(g => p.gk || p.pos.has(g.code));
+    const moved = !gs.length;
+    if (moved) gs = can.sort((a, b) => score(b) - score(a)).slice(0, 1);
+    const spots = gs.map(g => {
+      const o = project({p, g, own, moved, v: slotScore(p, g.code, g.role)});
+      o.gain = Math.round(o.v) - (g.st ? Math.round(g.st.v) : 0);
+      const i = g.st ? o.y.findIndex((v, k) => beats(v, g.sty[k])) : -1;
+      const now = scoutVerdict({gain: o.gain, depth: o.v - (g.bk ? g.bk.v : 0)}, p);
+      o.pass = i;
+      o.vd = own || o.gain >= -3 || i < 0 ? now : [`Passes starter in ${SC_YEARS[i]} year${SC_YEARS[i] > 1 ? 's' : ''}`, 'G'];
+      g.rows.push(o);
+      return o;
+    });
+    return {p, own, at: spots, best: spots.reduce((a, o) => !a || o.gain > a.gain ? o : a, null)};
+  });
+  const buy = all.filter(r => !r.own && r.best), ups = buy.filter(r => r.best.gain >= 2), later = buy.filter(r => r.best.gain < 2 && r.at.some(o => o.pass >= 0));
+  const top = [...buy].sort((a, b) => b.best.gain - a.best.gain)[0], hi = r => Math.max(...r.at.map(o => o.y[2] ?? -1)), star = [...buy].sort((a, b) => hi(b) - hi(a))[0];
+  const starAt = star && star.at.find(o => o.y[2] === hi(star));
   tiles('#sc-tiles', [
-    ['Scouted players', rows.length, esc(snap.label)],
-    ['Would improve your Best XI', ups, `in ${ui.formation}, with the roles set on Best XI`],
-    ['Rival a starter', riv, 'within 3 points of the player who starts'],
-    topR && ['Biggest gain', `${short(topR.p.name)} ${signed(topR.o.gain)}`, `${topR.o.s.lab || topR.o.s.code}, against ${esc(topR.o.s.p ? short(topR.o.s.p.name) : 'nobody')}`]
+    ['Scouted players', all.length, esc(snap.label)],
+    ['Upgrades now', ups.length, 'better than your starter today'],
+    ['Ahead of your starter later', later.length, 'projected to pass him within 5 years'],
+    top && ['Biggest gain now', `${short(top.p.name)} ${signed(top.best.gain)}`, `${top.best.g.lab}, against ${esc(top.best.g.st ? short(top.best.g.st.p.name) : 'nobody')}`],
+    starAt && ['Highest in 5 years', `${short(star.p.name)} ${Math.round(starAt.y[2])}`, `${starAt.g.lab}, now ${Math.round(starAt.v)} at ${star.p.ageN}`]
   ]);
-  $('#sc-note').innerHTML = (snap.sample ? '<b>This is a sample list of fictional players.</b> Import your own on the <a href="#import">Import</a> tab. ' : '') +
-    'Each player is scored in every slot of your Best XI and compared with the player who starts there.';
+  $('#sc-note').innerHTML = (snap.sample ? '<b>This is a sample list of fictional players.</b> Import your own on the <a href="#import">Import</a> page. ' : '') +
+    `Scouted players in the depth of your ${esc(ui.formation)}, slot by slot. Change the formation or roles on <a href="#xi">Best XI</a>.`;
+  if (S.scgrp !== 'ALL' && !G.some(g => g.key === S.scgrp)) S.scgrp = 'ALL';
+  $('#sc-grp').innerHTML = `<option value="ALL">All positions</option>${G.map(g => `<option value="${g.key}"${g.key === S.scgrp ? ' selected' : ''}>${g.lab}: ${esc(namesOnce(g.role).toLowerCase())}</option>`).join('')}`;
+  $('#sc-ctl').hidden = $('#sc-key').hidden = false;
+  $('#sc-go').hidden = !sl.length; $('#sc-go').textContent = `See your Best XI with ${sl.length} shortlisted`;
 
-  // shortlist: the Best XI with the ticked players added to the squad
-  const add = sl.map(n => SCOUT.byName.get(n));
-  const xi2 = add.length ? computeXI(undefined, undefined, null, [...available(), ...add]) : xi;
-  $('#sc-pitch').innerHTML = pitchHTML(xi2, new Set(), -1, false);
-  if (!add.length) {
-    $('#sc-short').innerHTML = `<h3>Biggest upgrades</h3>${[...rows].filter(r => r.o && !r.own && r.o.gain > 0).sort((a, b) => b.o.gain - a.o.gain).slice(0, 6).map((r, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span><button class="lnk" data-p="${esc(pk(r.p))}">${esc(r.p.name)}</button><small class="mut" style="display:block">${slotTag(r.o.s)} · fit ${Math.round(r.o.v)} against ${r.o.s.p ? `${esc(short(r.o.s.p.name))} ${Math.round(r.o.s.s)}` : 'nobody'}</small></span><b class="${gainCls(r.o.gain)}">${signed(r.o.gain)}</b></div>`).join('') || '<p class="note">Nobody on this list beats a starter.</p>'}
-      <p class="note" style="margin-top:12px">Tick players in the table to shortlist them. The pitch then shows your Best XI with them in it.</p>`;
-  } else {
-    const ins = xi2.slots.filter(s => s.p?.scout), out = add.filter(p => !ins.some(s => s.p === p)), dv = xi2.avg - xi.avg;
-    const now = new Set(xi2.slots.map(s => s.p)), drop = xi.slots.map(s => s.p).filter(p => p && !now.has(p));
-    $('#sc-short').innerHTML = `<h3>Best XI with your shortlist</h3>
-      <p>Average role fit <b>${Math.round(xi.avg)}</b> → <b>${Math.round(xi2.avg)}</b> <span class="${gainCls(dv)}">${signed(dv)}</span></p>
-      ${ins.length ? `<ul class="adv">${ins.map(s => { const was = xi.slots[s.i]; return `<li>${slotTag(s)}: <button class="lnk" data-p="${esc(pk(s.p))}">${esc(s.p.name)}</button> <span class="fit ${fc(s.s)}">${Math.round(s.s)}</span> <span class="mut">in place of ${was.p ? `${esc(was.p.name)} (${Math.round(was.s)})` : 'nobody'}</span></li>`; }).join('')}</ul>` : '<p class="note">None of them would make the XI.</p>'}
-      ${drop.length ? `<p>Drop out of the XI: ${drop.map(p => `<button class="lnk" data-p="${esc(p.name)}">${esc(p.name)}</button>`).join(', ')}.</p>` : ''}
-      ${out.length ? `<p class="note">Shortlisted but not in the XI: ${out.map(p => esc(p.name)).join(', ')}.</p>` : ''}
-      <p class="note">Ringed players on the pitch are from the scouting list.</p>
-      <p><button id="sc-clear">Clear shortlist</button></p>`;
-  }
-
-  const q = fold(S.scq.trim());
-  const L = rows.filter(r => (!q || [r.p.name, r.p.posStr, r.p.nation, r.p.club].some(v => fold(v).includes(q))) && (S.scgrp === 'ALL' || GRP[S.scgrp](r.p)) && (!S.scup || (r.o && r.o.gain >= -3)));
-  const K = {name: r => r.p.name.toLowerCase(), pos: r => posOrder(r.p), age: r => r.p.ageN, fit: r => r.o?.v, gain: r => r.o?.gain, value: r => r.p.valueN, wage: r => r.p.wageN, exp: r => r.p.expK, club: r => (r.p.club || '').toLowerCase()};
-  const k = K[S.scs.k] || K.gain, d = S.scs.d;
-  L.sort((a, b) => { const x = k(a), y = k(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * d; });
-  const mi = SCOUT.info.meta;
-  const cols = [['', 'Shortlist'], ['name', 'Player'], ['club', 'Club', 'club'], ['pos', 'Position'], ['age', 'Age', 'age'], ['fit', 'Best slot'], ['gain', 'Against your starter'], ['', 'Verdict'], ['value', 'Value', 'value'], ['wage', 'Wage', 'wage'], ['exp', 'Expires', 'expires'], ['', '']].filter(c => !c[2] || mi.has(c[2]));
-  const shown = S.scall ? L : L.slice(0, 200), on = new Set(sl);
-  const cellOf = (c, r) => {
-    const p = r.p, o = r.o;
-    switch (c) {
-      case 'Shortlist': return r.own ? '' : `<input type="checkbox" data-sl="${esc(p.name)}"${on.has(p.name) ? ' checked' : ''} aria-label="Shortlist ${esc(p.name)}">`;
-      case 'Player': return `<button class="lnk" data-p="${esc(pk(p))}">${esc(p.name)}</button>`;
-      case 'Club': return esc(p.club || '');
-      case 'Position': return esc(p.posStr || '');
-      case 'Age': return esc(p.age || '');
-      case 'Best slot': return o ? `${slotTag(o.s)} <span class="fit ${fc(o.v)}">${Math.round(o.v)}</span>` : '–';
-      case 'Against your starter': return o ? `<span class="${gainCls(o.gain)}">${signed(o.gain)}</span> <span class="mut">vs ${o.s.p ? `${esc(short(o.s.p.name))} ${Math.round(o.s.s)}` : 'nobody'}</span>` : '–';
-      case 'Verdict': return `<span class="verdict v-${r.vd[1]}">${r.vd[0]}</span>`;
-      case 'Value': return esc(p.value || '');
-      case 'Wage': return esc(p.wage || '');
-      case 'Expires': return esc(p.expires || '');
-      case '': return o?.s.p ? `<button data-scmp="${esc(JSON.stringify([pk(p), o.s.p.name, o.s.back.find(b => b.p !== o.s.p)?.p.name].filter(Boolean)))}">Compare</button>` : '';
-    }
+  const q = fold(S.scq.trim()), filtered = !!q || S.scup || !!S.scage;
+  const keep = o => (!q || [o.p.name, o.p.posStr, o.p.nation, o.p.club].some(v => fold(v).includes(q))) && (!S.scage || (o.p.ageN != null && o.p.ageN <= +S.scage)) && (!S.scup || o.gain >= -3 || o.pass >= 0);
+  const K = {name: o => o.p.name.toLowerCase(), age: o => o.p.ageN, now: o => o.v, y1: o => o.y[0], y3: o => o.y[1], y5: o => o.y[2], gain: o => o.gain, value: o => o.p.valueN, wage: o => o.p.wageN, exp: o => o.p.expK};
+  const k = K[S.scs.k] || K.now, d = S.scs.d;
+  const order = (a, b) => { const x = k(a), y = k(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * d; };
+  const has = c => SCOUT.info.meta.has(c), money = has('value') || has('wage'), exp = has('expires');
+  const th = (k, l, c = '') => `<th${c ? ` class="${c}"` : ''}><button data-scs="${k}"${S.scs.k === k ? ` aria-sort="${d > 0 ? 'ascending' : 'descending'}"` : ''}>${l}${S.scs.k === k ? (d > 0 ? ' ▲' : ' ▼') : ''}</button></th>`;
+  const head = `<colgroup><col class="w-n"><col class="w-a"><col class="w-g"><col class="w-g"><col class="w-g"><col class="w-g"><col class="w-d"><col class="w-v">${money ? '<col class="w-m">' : ''}${exp ? '<col class="w-e">' : ''}<col class="w-c"></colgroup>
+    <thead><tr>${th('name', 'Player')}${th('age', 'Age')}${th('now', 'Now', 'c')}${th('y1', '1 year', 'c')}${th('y3', '3 years', 'c')}${th('y5', '5 years', 'c')}${th('gain', 'Gain now', 'c')}<th>Verdict</th>${money ? th('value', 'Value and wage') : ''}${exp ? th('exp', 'Expires') : ''}<th><span class="sr">Compare</span></th></tr></thead>`;
+  const chip = (v, beat, tip) => `<td class="c">${v == null ? '<span class="mut">–</span>' : `<span class="fit ${fc(v)}${beat ? ' top' : ''}"${tip ? ` title="${tip}"` : ''}>${Math.round(v)}</span>`}</td>`;
+  const row = (g, o) => {
+    const p = o.p, mine = !!o.tag, sub = mine ? `Your ${o.tag.toLowerCase()}` : [p.posStr, p.club].filter(Boolean).map(esc).join(' · ');
+    const cmp = mine || !g.st ? '' : `<button data-scmp="${esc(JSON.stringify([pk(p), g.st.p.name, g.bk?.p.name].filter(Boolean)))}" aria-label="Compare ${esc(p.name)} with your players here">Compare</button>`;
+    return `<tr${mine ? ' class="own"' : ''}><td><div class="sc-n">${mine || o.own ? '<i></i>' : `<input type="checkbox" data-sl="${esc(p.name)}" data-g="${g.key}"${on.has(p.name) ? ' checked' : ''} aria-label="Shortlist ${esc(p.name)}">`}<span><button class="lnk" data-p="${esc(pk(p))}">${esc(p.name)}</button>${sub ? `<small>${sub}</small>` : ''}${o.moved ? '<small class="sc-mv">would need retraining here</small>' : ''}</span></div></td>
+      <td>${esc(p.age || '–')}</td>${chip(o.v, !mine && beats(o.v, g.st?.v))}${o.y.map((v, i) => chip(v, !mine && beats(v, g.sty[i]), v == null ? '' : `Range ${o.range[i]}`)).join('')}
+      <td class="c">${mine ? '' : `<span class="${gainCls(o.gain)}">${signed(o.gain)}</span>`}</td><td>${mine ? '' : `<span class="verdict v-${o.vd[1]}">${o.vd[0]}</span>`}</td>
+      ${money ? `<td>${esc(p.value || '')}${p.wage ? `<small>${esc(p.wage)}</small>` : ''}</td>` : ''}${exp ? `<td>${esc(p.expires || '')}</td>` : ''}<td>${cmp}</td></tr>`;
   };
-  $('#sc-t').innerHTML = `<thead><tr>${cols.map(([k, l]) => `<th>${k ? `<button data-scs="${k}"${S.scs.k === k ? ` aria-sort="${d > 0 ? 'ascending' : 'descending'}"` : ''}>${l}${S.scs.k === k ? (d > 0 ? ' ▲' : ' ▼') : ''}</button>` : l}</th>`).join('')}</tr></thead><tbody>${shown.map(r => `<tr>${cols.map(c => `<td>${cellOf(c[1], r)}</td>`).join('')}</tr>`).join('')}</tbody>`;
-  $('#sc-more').innerHTML = L.length > shown.length ? `<p><button id="sc-all">Show all ${L.length} players</button></p>` : (L.length ? '' : '<p class="note">No scouted players match.</p>');
+  const CAP = 40, cols = 9 + money + exp;
+  let hits = 0;
+  $('#sc-body').innerHTML = G.filter(g => S.scgrp === 'ALL' || g.key === S.scgrp).map(g => {
+    const L = g.rows.filter(keep).sort(order), shown = S.scall[g.key] ? L : L.slice(0, CAP), up = L.filter(o => !o.own && o.gain >= 2).length;
+    if (filtered && !L.length) return '';
+    hits += L.length;
+    return `<section class="card sc-g"><header><div><h3>${g.lab}</h3><span>${g.role.filter((r, i) => !i || r.name !== g.role[0].name).map(r => roleLink(r)).join(' · ')}</span></div><span class="mut">${L.length} scouted${up ? ` · <b class="gain-up">${up} upgrade${up > 1 ? 's' : ''}</b>` : ''}</span></header>
+      <div class="scroll frame"><table class="pin sc-t">${head}<tbody>${[...g.own, ...shown].sort(order).map(o => row(g, o)).join('')}${L.length ? '' : `<tr><td colspan="${cols}" class="mut">No scouted players for this position.</td></tr>`}</tbody></table></div>
+      ${L.length > shown.length ? `<p><button data-scmore="${g.key}">Show all ${L.length} scouted players</button></p>` : ''}</section>`;
+  }).join('') + (filtered && !hits ? emptyBox('No scouted players match', 'Try a higher age limit, another position or a shorter search.', '<button id="sc-reset">Clear filters</button>') : '');
+
+  // the Best XI with the shortlisted players added to the squad
+  $('#sc-xi').hidden = !sl.length;
+  if (!sl.length) { $('#sc-pitch').innerHTML = $('#sc-short').innerHTML = ''; return; }
+  const add = sl.map(n => SCOUT.byName.get(n)), xi2 = computeXI(undefined, undefined, null, [...available(), ...add]);
+  $('#sc-pitch').innerHTML = pitchHTML(xi2, new Set(), -1, false);
+  const ins = xi2.slots.filter(s => s.p?.scout), out = add.filter(p => !ins.some(s => s.p === p)), dv = xi2.avg - xi.avg;
+  const now = new Set(xi2.slots.map(s => s.p)), drop = xi.slots.map(s => s.p).filter(p => p && !now.has(p));
+  $('#sc-short').innerHTML = `<p>Average role fit <b>${Math.round(xi.avg)}</b> → <b>${Math.round(xi2.avg)}</b> <span class="${gainCls(dv)}">${signed(dv)}</span></p>
+    ${ins.length ? `<ul class="adv">${ins.map(s => { const was = xi.slots[s.i]; return `<li>${slotTag(s)}: <button class="lnk" data-p="${esc(pk(s.p))}">${esc(s.p.name)}</button> <span class="fit ${fc(s.s)}">${Math.round(s.s)}</span> <span class="mut">in place of ${was.p ? `${esc(was.p.name)} (${Math.round(was.s)})` : 'nobody'}</span></li>`; }).join('')}</ul>` : '<p class="note">None of them would make the XI today.</p>'}
+    ${drop.length ? `<p>Drop out of the XI: ${drop.map(p => `<button class="lnk" data-p="${esc(p.name)}">${esc(p.name)}</button>`).join(', ')}.</p>` : ''}
+    ${out.length ? `<p class="note">Shortlisted but not in the XI: ${out.map(p => esc(p.name)).join(', ')}.</p>` : ''}
+    <p class="note">Ringed players on the pitch are from the scouting list.</p>
+    <p><button id="sc-clear">Clear shortlist</button></p>`;
 }
 
 /* ---------- youth development ---------- */
@@ -2526,7 +2571,9 @@ document.addEventListener('click', async e => {
   }
   if (t.closest('#xi-reset')) { delete ui.slotRoles[formKey()]; saveUI(); renderXI(); return; }
   if (t.closest('#sq-all')) { S.all = true; renderSquad(); return; }
-  if (t.closest('#sc-all')) { S.scall = true; renderScout(); return; }
+  if ((el = t.closest('[data-scmore]'))) { S.scall[el.dataset.scmore] = true; renderScout(); return; }
+  if (t.closest('#sc-reset')) { S.scq = S.scage = ''; S.scup = false; S.scgrp = 'ALL'; renderScout(); $('#sc-q').focus(); return; }
+  if (t.closest('#sc-go')) { $('#sc-xi').scrollIntoView({block: 'start'}); $('#sc-xi').focus({preventScroll: true}); return; }
   if (t.closest('#sc-clear')) { ui.short[ui.scout] = []; saveUI(); renderScout(); return; }
   if (t.closest('#pl-cmp')) { S.cmp = [S.sel, ...S.cmp.filter(n => n && n !== S.sel)].slice(0, 3); go('compare'); return; }
   if (t.closest('#ro-reset')) { const r = RB[S.redit]; r.key = [...r.dk]; r.pref = [...r.dp]; delete edits()[r.id]; saveUI(); clearCache(); renderRoles(); return; }
@@ -2538,7 +2585,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', e => {
   const t = e.target, id = t.id;
   if (t.dataset.out != null) { toggleOut(t.dataset.out, t.checked); renderSquad(); return; }
-  if (t.dataset.sl != null) { const n = t.dataset.sl, L = shortlist().filter(x => x !== n); if (t.checked) L.push(n); ui.short[ui.scout] = L; saveUI(); renderScout(); return; }
+  if (t.dataset.sl != null) { const n = t.dataset.sl, L = shortlist().filter(x => x !== n); if (t.checked) L.push(n); ui.short[ui.scout] = L; saveUI(); const g = t.dataset.g; renderScout(); [...document.querySelectorAll('[data-sl]')].find(x => x.dataset.sl === n && x.dataset.g === g)?.focus({preventScroll: true}); return; }
   if (t.dataset.oppslot != null) { const o = oppState(), k = t.dataset.ph || (o.ph === 'they' ? 'ip' : 'oop'); o[k][+t.dataset.oppslot] = t.value; saveUI(); $('#tc-opp').innerHTML = oppHTML(S.tcE); $(`[data-oppslot="${t.dataset.oppslot}"][data-ph="${k}"]`)?.focus(); return; }
   if (t.dataset.oppp != null) { oppState().xi[+t.dataset.oppp] = t.value; saveUI(); $('#tc-opp').innerHTML = oppHTML(S.tcE); $(`[data-oppp="${t.dataset.oppp}"]`)?.focus(); return; }
   if (t.dataset.ren != null) { const sn = S.snaps.find(x => x.id === t.dataset.ren), v = t.value.trim().slice(0, 60); if (sn && v && v !== sn.label) { sn.label = v; saveSnaps(); render(); } else t.value = sn?.label || ''; return; }
@@ -2556,10 +2603,11 @@ document.addEventListener('change', e => {
   else if (id === 'imp-ver') { ui.impVer = t.value; saveUI(); renderImport(); }
   else if (id === 'imp-kind') { ui.impKind = t.value; saveUI(); }
   else if (id === 'u19-list') { ui.youth = t.value; saveUI(); pickYouth(); renderU19(); }
-  else if (id === 'sc-list') { ui.scout = t.value; S.scall = false; saveUI(); pickScout(); renderScout(); }
+  else if (id === 'sc-list') { ui.scout = t.value; S.scall = {}; saveUI(); pickScout(); renderScout(); }
   else if (id === 'wg-who') { S.wwho = t.value; renderWages(); }
   else if (id === 'wg-f') { S.wf = t.value; renderWages(); }
   else if (id === 'sc-grp') { S.scgrp = t.value; renderScout(); }
+  else if (id === 'sc-age') { S.scage = t.value; renderScout(); }
   else if (id === 'sc-up') { S.scup = t.checked; renderScout(); }
   else if (id === 'xi-f') { ui.formation = t.value; S.slot = null; saveUI(); renderXI(); }
   else if (id === 'xi-fam') { ui.fam = t.checked; saveUI(); renderXI(); }
