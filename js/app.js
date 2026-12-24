@@ -1458,8 +1458,8 @@ const slotTag = s => `<b>${s.lab || s.code}</b> <span class="mut">${roleCodes(s.
 /* The slots of the formation, with slots that share a position and roles taken together.
    Left and right centre-backs and central midfielders stay apart, split by preferred foot. */
 function scoutGroups(xi) {
-  // back-ups with the right foot for the side; if there are none, the next best player
-  const sideBack = s => { const L = s.rank.filter(o => !o.me && !o.start), ok = L.filter(o => footFit(o.p, s.side) >= 0 && (o.p.pos.has(s.code) || !s.side)); return s.side && ok.length ? ok.slice(0, 2) : s.back; };
+  // everyone else who plays there, with the right foot for the side; if there is nobody, the next best players
+  const sideBack = s => { const L = s.rank.filter(o => !o.me && !o.start), ok = L.filter(o => footFit(o.p, s.side) >= 0 && (o.p.gk || o.p.pos.has(s.code))); return s.side && ok.length ? ok : [...s.back, ...ok]; };
   const G = [];
   for (const s of xi.slots) {
     const key = (s.side ? s.lab : s.code) + ':' + s.role.map(r => r.id).join('/');
@@ -1469,7 +1469,7 @@ function scoutGroups(xi) {
   for (const g of G) {
     g.lab = g.slots.map(s => s.lab || s.code).join(' and ');
     const st = g.slots.filter(s => s.p).map(s => ({p: s.p, v: s.s, tag: 'Starter'}));
-    const bk = [...new Map(g.slots.flatMap(s => sideBack(s)).map(o => [o.p, o])).values()].sort((a, b) => b.s - a.s).slice(0, 1 + g.slots.length).map(o => ({p: o.p, v: o.s, tag: 'Back-up'}));
+    const bk = [...new Map(g.slots.flatMap(s => sideBack(s)).map(o => [o.p, o])).values()].sort((a, b) => b.s - a.s).map((o, i) => ({p: o.p, v: o.s, tag: 'Back-up', deep: i > g.slots.length}));
     // players who start in another slot but also play here, on the side of their stronger foot
     const other = xi.slots.filter(s => s.p && !g.slots.includes(s) && s.p.pos.has(g.code) && footFit(s.p, g.side) >= 0 && !bk.some(o => o.p === s.p)).map(s => ({p: s.p, v: slotScore(s.p, g.code, g.role), tag: s.code === g.code && s.side === g.side ? `Starter, other ${s.code}` : `Starter at ${s.lab}`}));
     g.own = [...st, ...bk, ...other];
@@ -1524,6 +1524,8 @@ function renderScout() {
       g.kids = {now: most(o => o.v), y: SC_YEARS.map((t, i) => most(o => o.y[i]))};
     }
   }
+  // hidden under-19s stay only where they start or are among the first back-ups
+  if (!showKids) for (const g of G) g.own = g.own.filter(o => !(o.deep && isKid.has(o.p)));
   const kidTxt = (g, o) => {
     if (!g.kids || o.own) return '';
     const now = beats(o.v, g.kids.now), i = o.y.findIndex((v, k) => beats(v, g.kids.y[k])), late = beats(o.y[2], g.kids.y[2]);
