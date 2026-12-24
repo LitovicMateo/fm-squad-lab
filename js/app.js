@@ -489,7 +489,7 @@ function renderPlayer() {
   const rl = rolesFor(p), top = rl[0], nat = new Set(rl.map(o => o.r.id));
   const ideas = p.pos.size && top && !KNOWLEDGE_VERSIONS.includes(VER) ? allRoles(p).filter(o => !nat.has(o.r.id) && o.v >= top.v - 3).slice(0, 3) : [];
   const keys = new Set(top?.r.key || []);
-  const meta = [p.posStr, p.age && `${p.age} years old`, p.nation, p.club, p.foot && (/foot/i.test(p.foot) ? p.foot : `${p.foot} foot`), p.personality, p.height].filter(Boolean);
+  const meta = [p.posStr, p.age && `${p.age} years old`, p.nation, p.club, p.interest && `Interest: ${p.interest.toLowerCase()}`, p.foot && (/foot/i.test(p.foot) ? p.foot : `${p.foot} foot`), p.personality, p.height].filter(Boolean);
   const facts = [['Ability', p.ab != null && stars(p.ab)], ['Potential', p.pt != null && stars(p.pt)], ['Value', p.value], ['Wage', p.wage], ['Contract to', p.expires]].filter(f => f[1]);
   const row = (o, i) => `<div class="rr${i === 0 ? ' first' : ''}"><span><b class="rcd">${o.r.ab}</b> ${roleLink(o.r)}</span><div class="trk"><i style="width:${barW(o.v)}%"></i></div><b>${p.rg ? fitTxt(p, o.r) : Math.round(o.v)}</b></div>`;
   const oop = PHASED ? rolesFor(p, 'oop') : [];
@@ -1479,6 +1479,8 @@ function scoutGroups(xi) {
   }
   return G;
 }
+/* Would he join? 1 interested, -1 uninterested, 0 when FM says Doubtful, None or nothing */
+const keenOn = p => /uninterested|not interested/i.test(p.interest || '') ? -1 : /interested/i.test(p.interest || '') ? 1 : 0;
 const SC_YEARS = [1, 3, 5];
 /* Compared as shown, in whole points, so 79 against 78 reads +1 */
 const beats = (a, b) => a != null && b != null && Math.round(a) > Math.round(b);
@@ -1565,8 +1567,10 @@ function renderScout() {
   $('#sc-u19l').hidden = !kids.length; $('#sc-u19k').hidden = !showKids;
   $('#sc-go').hidden = !sl.length; $('#sc-go').textContent = `See your Best XI with ${sl.length} shortlisted`;
 
-  const q = fold(S.scq.trim()), filtered = !!q || S.scup || !!S.scage;
-  const keep = o => (!q || [o.p.name, o.p.posStr, o.p.nation, o.p.club].some(v => fold(v).includes(q))) && (!S.scage || (o.p.ageN != null && o.p.ageN <= +S.scage)) && (!S.scup || o.gain >= -3 || o.pass >= 0);
+  const hasInt = SCOUT.info.meta.has('interest'), want = hasInt ? ui.scInt || '' : '';
+  $('#sc-intl').hidden = !hasInt; $('#sc-int').value = want;
+  const q = fold(S.scq.trim()), filtered = !!q || S.scup || !!S.scage || !!want;
+  const keep = o => (!want || keenOn(o.p) >= (want === 'yes' ? 1 : 0)) && (!q || [o.p.name, o.p.posStr, o.p.nation, o.p.club].some(v => fold(v).includes(q))) && (!S.scage || (o.p.ageN != null && o.p.ageN <= +S.scage)) && (!S.scup || o.gain >= -3 || o.pass >= 0);
   const K = {name: o => o.p.name.toLowerCase(), age: o => o.p.ageN, now: o => o.v, y1: o => o.y[0], y3: o => o.y[1], y5: o => o.y[2], gain: o => o.gain, value: o => o.p.valueN, wage: o => o.p.wageN, exp: o => o.p.expK};
   const k = K[S.scs.k] || K.now, d = S.scs.d;
   const order = (a, b) => { const x = k(a), y = k(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * d; };
@@ -1580,7 +1584,7 @@ function renderScout() {
     const cmp = mine || !g.st ? '' : `<button data-scmp="${esc(JSON.stringify([...new Set([pk(p), pk(g.st.p), g.kid ? pk(g.kid) : g.bk?.p.name].filter(Boolean))]))}" aria-label="Compare ${esc(p.name)} with your players here">Compare</button>`;
     return `<tr${mine ? ` class="own${kid ? ' kid' : ''}"` : ''}><td><div class="sc-n">${mine || o.own ? '<i></i>' : `<input type="checkbox" data-sl="${esc(p.name)}" data-g="${g.key}"${on.has(p.name) ? ' checked' : ''} aria-label="Shortlist ${esc(p.name)}">`}<span><button class="lnk" data-p="${esc(pk(p))}">${esc(p.name)}</button>${sub ? `<small>${sub}</small>` : ''}${o.moved ? '<small class="sc-mv">would need retraining here</small>' : ''}</span></div></td>
       <td>${esc(p.age || '–')}</td>${chip(o.v, !mine && beats(o.v, g.st?.v))}${o.y.map((v, i) => chip(v, !mine && beats(v, g.sty[i]), v == null ? '' : `Range ${o.range[i]}`)).join('')}
-      <td class="c">${mine ? '' : `<span class="${gainCls(o.gain)}">${signed(o.gain)}</span>`}</td><td>${mine ? '' : `<span class="verdict v-${o.vd[1]}">${o.vd[0]}</span>${kidTxt(g, o) ? `<small>${kidTxt(g, o)}</small>` : ''}`}</td>
+      <td class="c">${mine ? '' : `<span class="${gainCls(o.gain)}">${signed(o.gain)}</span>`}</td><td>${mine ? '' : `<span class="verdict v-${o.vd[1]}">${o.vd[0]}</span>${kidTxt(g, o) ? `<small>${kidTxt(g, o)}</small>` : ''}${p.interest ? `<small>Interest: ${esc(p.interest.toLowerCase())}</small>` : ''}`}</td>
       ${money ? `<td>${esc(p.value || '')}${p.wage ? `<small>${esc(p.wage)}</small>` : ''}</td>` : ''}${exp ? `<td>${esc(p.expires || '')}</td>` : ''}<td>${cmp}</td></tr>`;
   };
   const CAP = 40, cols = 9 + money + exp;
@@ -1592,7 +1596,7 @@ function renderScout() {
     return `<section class="card sc-g"><header><div><h3>${g.lab}</h3><span>${g.role.filter((r, i) => !i || r.name !== g.role[0].name).map(r => roleLink(r)).join(' · ')}</span></div><span class="mut">${L.length} scouted${up ? ` · <b class="gain-up">${up} upgrade${up > 1 ? 's' : ''}</b>` : ''}</span></header>
       <div class="scroll frame"><table class="pin sc-t">${head}<tbody>${[...g.own, ...shown].sort(order).map(o => row(g, o)).join('')}${L.length ? '' : `<tr><td colspan="${cols}" class="mut">No scouted players for this position.</td></tr>`}</tbody></table></div>
       ${L.length > shown.length ? `<p><button data-scmore="${g.key}">Show all ${L.length} scouted players</button></p>` : ''}</section>`;
-  }).join('') + (filtered && !hits ? emptyBox('No scouted players match', 'Try a higher age limit, another position or a shorter search.', '<button id="sc-reset">Clear filters</button>') : '');
+  }).join('') + (filtered && !hits ? emptyBox('No scouted players match', 'Try a higher age limit, another position, any interest or a shorter search.', '<button id="sc-reset">Clear filters</button>') : '');
 
   // the Best XI with the shortlisted players added to the squad
   $('#sc-xi').hidden = !sl.length;
@@ -2605,7 +2609,7 @@ document.addEventListener('click', async e => {
   if (t.closest('#xi-reset')) { delete ui.slotRoles[formKey()]; saveUI(); renderXI(); return; }
   if (t.closest('#sq-all')) { S.all = true; renderSquad(); return; }
   if ((el = t.closest('[data-scmore]'))) { S.scall[el.dataset.scmore] = true; renderScout(); return; }
-  if (t.closest('#sc-reset')) { S.scq = S.scage = ''; S.scup = false; S.scgrp = 'ALL'; renderScout(); $('#sc-q').focus(); return; }
+  if (t.closest('#sc-reset')) { S.scq = S.scage = ''; S.scup = false; S.scgrp = 'ALL'; ui.scInt = ''; saveUI(); renderScout(); $('#sc-q').focus(); return; }
   if (t.closest('#sc-go')) { $('#sc-xi').scrollIntoView({block: 'start'}); $('#sc-xi').focus({preventScroll: true}); return; }
   if (t.closest('#sc-clear')) { ui.short[ui.scout] = []; saveUI(); renderScout(); return; }
   if (t.closest('#pl-cmp')) { S.cmp = [S.sel, ...S.cmp.filter(n => n && n !== S.sel)].slice(0, 3); go('compare'); return; }
@@ -2641,6 +2645,7 @@ document.addEventListener('change', e => {
   else if (id === 'wg-f') { S.wf = t.value; renderWages(); }
   else if (id === 'sc-grp') { S.scgrp = t.value; renderScout(); }
   else if (id === 'sc-u19') { ui.scU19 = t.checked; saveUI(); renderScout(); }
+  else if (id === 'sc-int') { ui.scInt = t.value; saveUI(); renderScout(); }
   else if (id === 'sc-age') { S.scage = t.value; renderScout(); }
   else if (id === 'sc-up') { S.scup = t.checked; renderScout(); }
   else if (id === 'xi-f') { ui.formation = t.value; S.slot = null; saveUI(); renderXI(); }

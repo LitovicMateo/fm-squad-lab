@@ -54,7 +54,7 @@ const DEFAULT_VERSION = 'fm26';
 const VIEW_COLUMNS = [
   ['General', ['Inf', 'Player', 'Position', 'Age', 'Height', 'Nationality', 'Personality', 'Preferred Foot']],
   ['Contract and value', ['Transfer Value', 'Wage', 'Contract Expires', 'Yearly Salary Raise']],
-  ['Scouting', ['Ability', 'Potential']],
+  ['Scouting', ['Ability', 'Potential', 'Player\'s Interest']],
   ['Squad dynamics', ['Morale', 'Playing Time Happiness', 'Hierarchy']],
   ['Season stats', ['Appearances', 'Minutes', 'Goals', 'Assists', 'Average Rating', 'Player of the Match', 'Games Missed In A Row']],
   ['Technical attributes', TECH.map(a => FULL[a])],

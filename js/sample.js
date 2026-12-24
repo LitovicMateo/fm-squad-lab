@@ -125,13 +125,15 @@ function sampleExtras(list, id) {
   });
 }
 
+/* Interest in joining, as FM26 words it, dealt out to the sample scouting list */
+const INTEREST = ['Extremely Uninterested', 'Very Interested', 'None', 'Incredibly Interested', 'Doubtful', 'Interested'];
 function toSnap(list, id, label) {
   const club = list.some(p => p.club);
   const xh = club ? [] : ['Height', 'Morale', 'Playing Time Happiness', 'Hierarchy', 'Appearances', 'Goals', 'Assists', 'Minutes', 'Rating', 'Player of the Match', 'Games Missed In A Row'];
-  const headers = ['Inf','Player',...(club ? ['Club'] : []),'Nation','Position','Age','Ability','Potential','Personality','Preferred Foot','Transfer Value','Wage','Expires',...ATTRS.map(lab),...xh];
+  const headers = ['Inf','Player',...(club ? ['Club'] : []),'Nation','Position','Age','Ability','Potential','Personality','Preferred Foot','Transfer Value','Wage','Expires',...(club ? ["Player's Interest"] : []),...ATTRS.map(lab),...xh];
   const f = n => String(n).replace('.', ',');
   const xs = club ? null : sampleExtras(list, id);
-  const rows = list.map((p, i) => ['', p.name, ...(club ? [p.club] : []), p.nation, p.pos, String(p.age), f(p.stars), f(p.pot), p.pers, p.foot, p.value, p.wage, p.exp, ...ATTRS.map(k => String(p.a[k])), ...(xs ? xs[i] : [])]);
+  const rows = list.map((p, i) => ['', p.name, ...(club ? [p.club] : []), p.nation, p.pos, String(p.age), f(p.stars), f(p.pot), p.pers, p.foot, p.value, p.wage, p.exp, ...(club ? [INTEREST[i % INTEREST.length]] : []), ...ATTRS.map(k => String(p.a[k])), ...(xs ? xs[i] : [])]);
   return {id, label, ver: DEFAULT_VERSION, headers, rows, sample: true};
 }
 
