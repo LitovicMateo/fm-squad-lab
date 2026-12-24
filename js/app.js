@@ -1455,18 +1455,21 @@ const signed = v => { const r = Math.round(v); return `${r > 0 ? '+' : r < 0 ? '
 const gainCls = v => v >= 2 ? 'gain-up' : v <= -3 ? 'gain-dn' : 'mut';
 const slotTag = s => `<b>${s.lab || s.code}</b> <span class="mut">${roleCodes(s.role)}</span>`;
 
-/* The slots of the formation, with slots that share a position and roles taken together */
+/* The slots of the formation, with slots that share a position and roles taken together.
+   Left and right centre-backs and central midfielders stay apart, split by preferred foot. */
 function scoutGroups(xi) {
+  // back-ups with the right foot for the side; if there are none, the next best player
+  const sideBack = s => { const L = s.rank.filter(o => !o.me && !o.start), ok = L.filter(o => footFit(o.p, s.side) >= 0 && (o.p.pos.has(s.code) || !s.side)); return s.side && ok.length ? ok.slice(0, 2) : s.back; };
   const G = [];
   for (const s of xi.slots) {
-    const key = s.code + ':' + s.role.map(r => r.id).join('/');
+    const key = (s.side ? s.lab : s.code) + ':' + s.role.map(r => r.id).join('/');
     const g = G.find(x => x.key === key);
-    if (g) g.slots.push(s); else G.push({key, code: s.code, role: s.role, slots: [s], rows: []});
+    if (g) g.slots.push(s); else G.push({key, code: s.code, side: s.side, role: s.role, slots: [s], rows: []});
   }
   for (const g of G) {
     g.lab = g.slots.map(s => s.lab || s.code).join(' and ');
     const st = g.slots.filter(s => s.p).map(s => ({p: s.p, v: s.s, tag: 'Starter'}));
-    const bk = [...new Map(g.slots.flatMap(s => s.back).map(o => [o.p, o])).values()].sort((a, b) => b.s - a.s).slice(0, 1 + g.slots.length).map(o => ({p: o.p, v: o.s, tag: 'Back-up'}));
+    const bk = [...new Map(g.slots.flatMap(s => sideBack(s)).map(o => [o.p, o])).values()].sort((a, b) => b.s - a.s).slice(0, 1 + g.slots.length).map(o => ({p: o.p, v: o.s, tag: 'Back-up'}));
     g.own = [...st, ...bk];
     // the starter a new player would replace: the weaker one when two slots are taken together
     g.st = st.length === g.slots.length ? st.reduce((a, o) => o.v < a.v ? o : a) : null;
@@ -1497,9 +1500,10 @@ function renderScout() {
   const project = o => { o.y = SC_YEARS.map(t => at(o, t)); const sp = SPREAD(growOf(o.p).stars); o.range = SC_YEARS.map(t => o.p.ageN == null ? '' : `${Math.round(at(o, t, sp[0]))}–${Math.round(at(o, t, sp[1]))}`); return o; };
   for (const g of G) { g.own.forEach(project); g.sty = g.st ? g.st.y : SC_YEARS.map(() => null); }
 
-  // a player goes in each slot he plays; one who plays none of them goes where he fits best
+  // a player goes in each slot he plays, on the side of his stronger foot where there is a left and a right one;
+  // one who plays none of them goes where he fits best
   const placeOf = p => {
-    const can = G.filter(g => (g.code === 'GK') === p.gk), gs = can.filter(g => p.gk || p.pos.has(g.code)), score = g => slotFit(p, g.role) * fam(p, g.code);
+    const can = G.filter(g => (g.code === 'GK') === p.gk && footFit(p, g.side) >= 0), gs = can.filter(g => p.gk || p.pos.has(g.code)), score = g => slotFit(p, g.role) * fam(p, g.code);
     return gs.length ? {gs, moved: false} : {gs: can.sort((a, b) => score(b) - score(a)).slice(0, 1), moved: true};
   };
   // your under-19s, as on the U19 page: the youth team and seniors aged 19 or under
